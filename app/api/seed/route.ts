@@ -6,6 +6,13 @@ import products from "@/data/products.json";
 import categories from "@/data/categories.json";
 
 export async function POST(req: Request) {
+  if (process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "Seed endpoint is disabled in production." },
+      { status: 403 }
+    );
+  }
+
   const configuredSecret = process.env.SEED_SECRET?.trim();
   if (!configuredSecret) {
     return NextResponse.json(

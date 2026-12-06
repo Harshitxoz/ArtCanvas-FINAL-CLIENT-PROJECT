@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { getDb } from "./db";
 
 export type SettingsDocument = {
@@ -39,17 +40,28 @@ export const defaults: Omit<SettingsDocument, "_id"> = {
 
 export type StoreSettings = Readonly<Omit<SettingsDocument, "_id">>;
 
+const SETTINGS_CACHE_TTL_MS = 15_000;
+let cachedSettings: { value: StoreSettings; expiresAt: number } | null = null;
+
+export function invalidateSettingsCache() {
+  cachedSettings = null;
+}
+
 /**
- * Read the current store settings from MongoDB.
+ * Read the current store settings from MongoDB with request deduplication and short TTL cache.
  * Returns defaults merged with any stored values so the storefront
  * always has a complete settings object even when the database is unavailable.
  */
-export async function getSettings(): Promise<StoreSettings> {
+export const getSettings = cache(async (): Promise<StoreSettings> => {
+  const now = Date.now();
+  if (cachedSettings && cachedSettings.expiresAt > now) {
+    return cachedSettings.value;
+  }
   try {
     const db = await getDb();
     const doc = await db.collection<SettingsDocument>("settings").findOne({ _id: "store" });
     if (!doc) return defaults;
-    return {
+    const resolved: StoreSettings = {
       storeName: doc.storeName ?? defaults.storeName,
       tagline: doc.tagline ?? defaults.tagline,
       email: doc.email ?? defaults.email,
@@ -64,11 +76,13 @@ export async function getSettings(): Promise<StoreSettings> {
       headline: doc.headline ?? defaults.headline,
       subheadline: doc.subheadline ?? defaults.subheadline,
       heroImageUrl: doc.heroImageUrl ?? defaults.heroImageUrl,
-    } as StoreSettings;
+    };
+    cachedSettings = { value: resolved, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
+    return resolved;
   } catch {
     return defaults;
   }
-}
+});
 
 export type ShippingConfig = Readonly<{ freeShippingThreshold: number; shippingFee: number }>;
 

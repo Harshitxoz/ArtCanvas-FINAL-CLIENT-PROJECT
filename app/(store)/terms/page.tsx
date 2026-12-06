@@ -1,5 +1,5 @@
 export const metadata = {
-  title: "Terms & Conditions | ArtCanvas",
+  title: "Terms & Conditions",
   description: "Terms and conditions governing the purchase of fine art and canvas prints on ArtCanvas.",
 };
 

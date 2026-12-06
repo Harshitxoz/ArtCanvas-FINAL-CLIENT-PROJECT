@@ -94,7 +94,7 @@ export default function CustomArtworkPage() {
   }
 
   return (
-    <main className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-[.85fr_1.15fr] lg:px-8">
+    <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-[.85fr_1.15fr] lg:px-8">
       {/* Intro info section */}
       <section className="pt-2" aria-labelledby="custom-artwork-heading">
         <p className="text-xs font-bold uppercase tracking-[.25em] text-[#9a5d19]">
@@ -352,6 +352,6 @@ export default function CustomArtworkPage() {
           </Button>
         </form>
       )}
-    </main>
+    </div>
   );
 }

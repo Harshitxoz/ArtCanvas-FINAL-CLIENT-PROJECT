@@ -99,14 +99,14 @@ export function OrderTrackingStepper({
                       ? "bg-[#9a5d19] text-white ring-4 ring-[#9a5d19]/20"
                       : isCurrent
                       ? "bg-[#9a5d19] text-white ring-4 ring-[#9a5d19]/30 scale-110"
-                      : "bg-white text-neutral-400 border border-neutral-300"
+                      : "bg-white text-neutral-600 border border-neutral-300"
                   }`}
                 >
                   {isPassed ? <CheckCircle2 size={16} /> : idx + 1}
                 </div>
                 <p
                   className={`mt-2 text-[11px] sm:text-xs font-semibold ${
-                    isCurrent || isPassed ? "text-neutral-900" : "text-neutral-400"
+                    isCurrent || isPassed ? "text-neutral-900" : "text-neutral-600"
                   }`}
                 >
                   {step.label}

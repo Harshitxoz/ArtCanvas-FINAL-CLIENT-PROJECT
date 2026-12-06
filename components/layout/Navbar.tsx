@@ -26,7 +26,7 @@ export function Navbar({ announcement, freeShippingThreshold, storeName, tagline
           </button>
           <Link href="/" className="mr-auto min-w-0 shrink">
             <div className="truncate font-serif text-xl font-bold tracking-tight sm:text-2xl">{parts ? <>{parts[1]}<span className="text-[#9a5d19]">{parts[2]}</span></> : name}</div>
-            <div className="hidden text-[9px] font-semibold uppercase tracking-[0.35em] text-black/55 sm:block">{tagline || "Art lives forever"}</div>
+            <div className="hidden text-[9px] font-semibold uppercase tracking-[0.35em] text-black/65 sm:block">{tagline || "Art lives forever"}</div>
           </Link>
           <nav className="hidden shrink-0 items-center gap-4 text-[13px] font-medium lg:flex xl:gap-6 xl:text-sm">
             <Link href="/">Home</Link><Link href="/shop">Shop</Link><Link href={"/art-finder" as Route} className="font-semibold text-[#9a5d19]">✨ Art Finder</Link><Link href="/hand-painted">Hand-Painted</Link><Link href="/printed-canvas">Printed Canvas</Link><Link href="/categories">Categories</Link><Link href="/custom-artwork">Custom Art</Link><Link href="/about">About</Link>

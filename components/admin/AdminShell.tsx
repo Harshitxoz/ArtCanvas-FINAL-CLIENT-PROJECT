@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
 import type { Route } from "next";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard, Package, PlusCircle, FileText, Eye, Tag, ShoppingCart,
-  Users, FolderOpen, Star, ClipboardList, Ticket, Home, BarChart3, Settings, Archive, Menu, X
+  Users, FolderOpen, Star, ClipboardList, Ticket, Home, BarChart3, Settings, Archive, Menu, X, LogOut
 } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -53,7 +53,14 @@ const NAV: { section: string; links: { href: Route; label: string; icon: ReactNo
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
+
+  async function signOut() {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    router.push("/login");
+    router.refresh();
+  }
   return (
     <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-start gap-4 px-3 py-6 sm:px-6 lg:grid-cols-[250px_minmax(0,1fr)] lg:gap-6 lg:px-8 lg:py-8">
       <aside className="h-fit w-full min-w-0 rounded-2xl bg-[#17130f] p-4 text-white lg:sticky lg:top-6">
@@ -95,6 +102,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
               </div>
             </div>
           ))}
+          <div className="border-t border-white/10 pt-3">
+            <button
+              type="button"
+              onClick={signOut}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-white/75 transition hover:bg-white/10 hover:text-white"
+            >
+              <LogOut size={17} /><span>Sign Out</span>
+            </button>
+          </div>
         </nav>
       </aside>
       <div className="min-w-0">{children}</div>

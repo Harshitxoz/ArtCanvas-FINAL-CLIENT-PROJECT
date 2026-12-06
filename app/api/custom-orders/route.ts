@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getSession, requireAdmin } from "@/lib/auth";
 import { customOrderRequestSchema } from "@/lib/validations";
+import { rateLimit } from "@/lib/rate-limit";
+import { parseJsonBody } from "@/lib/utils";
 
 export async function GET() {
   try {
@@ -25,9 +27,16 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "custom_orders", 6, 10 * 60 * 1000);
+  if (limited) return limited;
+
+  const parsedBody = await parseJsonBody(req);
+  if (!parsedBody.ok) {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
   try {
-    const body = await req.json();
-    const parsed = customOrderRequestSchema.safeParse(body);
+    const parsed = customOrderRequestSchema.safeParse(parsedBody.data);
 
     if (!parsed.success) {
       return NextResponse.json(

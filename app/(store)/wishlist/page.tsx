@@ -1,8 +1,10 @@
 import { getStoreProducts } from "@/lib/queries";
 import { WishlistClient } from "@/components/wishlist/WishlistClient";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
-  title: "My Wishlist | ArtCanvas",
+  title: "My Wishlist",
   description: "View and manage your saved artwork and canvas prints.",
 };
 

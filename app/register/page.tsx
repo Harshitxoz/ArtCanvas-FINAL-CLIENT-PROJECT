@@ -37,7 +37,7 @@ export default function RegisterPage() {
   return (
     <section className="mx-auto max-w-md px-4 py-14 sm:py-16">
       <h1 className="text-3xl font-bold sm:text-4xl">Create Account</h1>
-      <p className="mt-2 text-sm text-black/55">
+      <p className="mt-2 text-sm text-black/65">
         Join ArtCanvas to save your favorites, track orders, and receive new collection previews.
       </p>
 
@@ -77,7 +77,7 @@ export default function RegisterPage() {
           {loading ? "Creating Account…" : "Create Account"}
         </Button>
 
-        <p className="text-center text-sm text-black/55">
+        <p className="text-center text-sm text-black/65">
           Already registered?{" "}
           <Link className="font-semibold text-[#9a5d19] hover:underline" href="/login">
             Sign in here

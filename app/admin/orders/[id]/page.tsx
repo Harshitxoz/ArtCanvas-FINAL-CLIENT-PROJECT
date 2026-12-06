@@ -63,6 +63,22 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         </div>
       </div>
 
+      {order.paymentStatus !== "paid" &&
+        ["packed", "shipped", "delivered"].includes(String(order.status || "").toLowerCase()) && (
+          <div
+            role="alert"
+            className="mt-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+          >
+            <p className="font-bold">Legacy Order Data Warning — Operational Review Recommended</p>
+            <p className="mt-1 leading-6">
+              This historical order is currently marked <strong>{order.status}</strong> while payment status is{" "}
+              <strong>{order.paymentStatus || "pending"}</strong>
+              {!order.razorpayOrderId ? " and has no stored Razorpay order reference." : "."} Confirm offline or
+              gateway settlement manually before issuing a refund or further fulfilment updates.
+            </p>
+          </div>
+        )}
+
       {/* Customer & Delivery Summary Card */}
       <section className="mt-7 rounded-2xl bg-white p-6 shadow-sm">
         <h2 className="text-xl font-bold">Customer & Delivery</h2>

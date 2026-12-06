@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import { X, Maximize2, Palette, Frame, Eye, Check } from "lucide-react";
 import type { Product } from "@/types";
@@ -101,12 +101,18 @@ export function RoomVisualizerModal({
     return idx >= 0 ? idx : 2;
   });
 
-  // Lock body scroll when open
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  // Lock body scroll and manage focus when modal opens/closes
   useEffect(() => {
     if (isOpen) {
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
       document.body.style.overflow = "hidden";
+      closeBtnRef.current?.focus();
     } else {
       document.body.style.overflow = "";
+      previousFocusRef.current?.focus?.();
     }
     return () => {
       document.body.style.overflow = "";
@@ -150,10 +156,11 @@ export function RoomVisualizerModal({
             </div>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label="Close visualizer"
-            className="rounded-full bg-white/10 p-2 text-white/80 transition hover:bg-white/20 hover:text-white"
+            className="rounded-full bg-white/10 p-2 text-white/80 transition hover:bg-white/20 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
           >
             <X size={20} />
           </button>

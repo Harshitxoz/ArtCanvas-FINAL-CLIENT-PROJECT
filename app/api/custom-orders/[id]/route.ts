@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import { getDb } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { customOrderStatusSchema } from "@/lib/validations";
+import { parseJsonBody } from "@/lib/utils";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -17,8 +18,11 @@ export async function PATCH(req: Request, { params }: RouteParams) {
       return NextResponse.json({ error: "Invalid custom order ID" }, { status: 400 });
     }
 
-    const body = await req.json();
-    const parsed = customOrderStatusSchema.safeParse(body);
+    const parsedBody = await parseJsonBody(req);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+    }
+    const parsed = customOrderStatusSchema.safeParse(parsedBody.data);
 
     if (!parsed.success) {
       return NextResponse.json(

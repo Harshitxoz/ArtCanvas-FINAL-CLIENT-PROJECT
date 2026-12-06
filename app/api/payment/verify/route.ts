@@ -1,62 +1,192 @@
 import { NextResponse } from "next/server";
-import crypto from "node:crypto";
 import { ObjectId } from "mongodb";
-import { getDb } from "@/lib/db";
+import { getDb, getMongoClient } from "@/lib/db";
+import { getRazorpay, verifyRazorpaySignature } from "@/lib/razorpay";
 import { sendAndRecordOrderNotification } from "@/lib/email";
+import { paymentVerifySchema } from "@/lib/validations";
+import { parseJsonBody } from "@/lib/utils";
+import { captureException } from "@/lib/monitoring";
 
 export async function POST(req: Request) {
+  const parsedBody = await parseJsonBody(req);
+  if (!parsedBody.ok) {
+    return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+  }
+
+  const parsed = paymentVerifySchema.safeParse(parsedBody.data);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Missing or invalid payment fields." }, { status: 400 });
+  }
+
+  const { orderId, razorpayOrderId, paymentId, signature } = parsed.data;
+  const secret = process.env.RAZORPAY_KEY_SECRET;
+  if (!secret) {
+    return NextResponse.json({ error: "Payment gateway not configured." }, { status: 503 });
+  }
+
+  if (!ObjectId.isValid(orderId)) {
+    return NextResponse.json({ error: "Invalid order id." }, { status: 400 });
+  }
+
   try {
-    const { orderId, razorpayOrderId, paymentId, signature } = await req.json();
-    const secret = process.env.RAZORPAY_KEY_SECRET;
-    if (!secret) return NextResponse.json({ error: "Payment gateway not configured" }, { status: 503 });
-    if (!orderId || !paymentId || !signature) return NextResponse.json({ error: "Missing payment fields" }, { status: 400 });
-
-    const signPayload = razorpayOrderId ? `${razorpayOrderId}|${paymentId}` : `${orderId}|${paymentId}`;
-    const expected = crypto.createHmac("sha256", secret).update(signPayload).digest("hex");
-    if (expected.length !== signature.length || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))) {
-      return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
-    }
-    if (!ObjectId.isValid(orderId)) return NextResponse.json({ error: "Invalid order id" }, { status: 400 });
     const db = await getDb();
-    const order = await db.collection("orders").findOne({ _id: new ObjectId(orderId) });
-    if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
-    if (order.paymentStatus === "paid") return NextResponse.json({ ok: true, alreadyPaid: true });
-
-    await db.collection("orders").updateOne(
-      { _id: new ObjectId(orderId) },
-      {
-        $set: {
-          paymentStatus: "paid",
-          status: "paid",
-          paymentId,
-          ...(razorpayOrderId ? { razorpayOrderId } : {}),
-          updatedAt: new Date()
-        }
-      }
-    );
-    if (order.couponCode) {
-      await db.collection("coupons").updateOne({ code: order.couponCode, active: true }, { $inc: { usedCount: 1 } });
+    const orderObjectId = new ObjectId(orderId);
+    const order = await db.collection("orders").findOne({ _id: orderObjectId });
+    if (!order) {
+      return NextResponse.json({ error: "Order not found." }, { status: 404 });
     }
-    for (const item of (order.items || [])) {
-      if (ObjectId.isValid(String(item.productId))) {
-        await db.collection("products").updateOne(
-          { _id: new ObjectId(String(item.productId)), "sizes.label": item.size, "sizes.stock": { $gte: Number(item.quantity) } },
-          { $inc: { "sizes.$.stock": -Number(item.quantity) }, $set: { updatedAt: new Date() } }
+
+    // Prevent cross-order signature reuse: order must have a stored razorpayOrderId matching payload
+    if (!order.razorpayOrderId || order.razorpayOrderId !== razorpayOrderId) {
+      return NextResponse.json(
+        { error: "Payment order does not match this ArtCanvas order." },
+        { status: 400 }
+      );
+    }
+
+    // Verify Razorpay HMAC-SHA256 signature against the stored razorpayOrderId
+    if (!verifyRazorpaySignature(order.razorpayOrderId, paymentId, signature, secret)) {
+      return NextResponse.json({ error: "Invalid payment signature." }, { status: 400 });
+    }
+
+    // Idempotent duplicate verification handling
+    if (order.paymentStatus === "paid") {
+      if (order.paymentId === paymentId) {
+        return NextResponse.json({ ok: true, alreadyPaid: true });
+      }
+      return NextResponse.json({ error: "Order is already paid with another transaction." }, { status: 409 });
+    }
+
+    // Server-side verification via official Razorpay SDK: amount, currency, order_id, and captured status
+    const expectedAmountPaise = Math.round(Number(order.total) * 100);
+    let rzpPayment: {
+      id?: string;
+      order_id?: string;
+      amount?: number | string;
+      currency?: string;
+      status?: string;
+    };
+
+    try {
+      const razorpay = getRazorpay();
+      rzpPayment = await razorpay.payments.fetch(paymentId);
+    } catch (sdkErr) {
+      console.error("[RAZORPAY_FETCH_PAYMENT_ERROR]", sdkErr instanceof Error ? sdkErr.message : sdkErr);
+      return NextResponse.json(
+        { error: "Unable to verify payment status with payment gateway." },
+        { status: 502 }
+      );
+    }
+
+    if (rzpPayment.order_id !== order.razorpayOrderId) {
+      return NextResponse.json({ error: "Gateway payment does not match order." }, { status: 400 });
+    }
+    if (String(rzpPayment.currency || "").toUpperCase() !== "INR") {
+      return NextResponse.json({ error: "Invalid payment currency." }, { status: 400 });
+    }
+    if (Number(rzpPayment.amount) !== expectedAmountPaise) {
+      return NextResponse.json({ error: "Paid amount does not match order total." }, { status: 400 });
+    }
+    if (rzpPayment.status !== "captured") {
+      return NextResponse.json(
+        { error: "Payment has not been captured by the gateway." },
+        { status: 409 }
+      );
+    }
+
+    // Atomic transaction: mark order paid + decrement stock safely without overselling
+    const client = await getMongoClient();
+    const session = client.startSession();
+    let alreadyPaidResult = false;
+
+    try {
+      await session.withTransaction(async () => {
+        const ordersCol = db.collection("orders");
+        const productsCol = db.collection("products");
+        const couponsCol = db.collection("coupons");
+
+        const claimed = await ordersCol.findOneAndUpdate(
+          { _id: orderObjectId, paymentStatus: "pending" },
+          {
+            $set: {
+              paymentStatus: "paid",
+              status: "paid",
+              paymentId,
+              updatedAt: new Date(),
+            },
+          },
+          { session, returnDocument: "after" }
+        );
+
+        if (!claimed) {
+          const current = await ordersCol.findOne({ _id: orderObjectId }, { session });
+          if (current?.paymentStatus === "paid") {
+            alreadyPaidResult = true;
+            return;
+          }
+          throw new Error("ORDER_STATE_CONFLICT");
+        }
+
+        for (const item of order.items || []) {
+          const qty = Number(item.quantity);
+          if (!ObjectId.isValid(String(item.productId)) || !Number.isInteger(qty) || qty <= 0) {
+            throw new Error("OUT_OF_STOCK");
+          }
+          const stockRes = await productsCol.updateOne(
+            {
+              _id: new ObjectId(String(item.productId)),
+              sizes: { $elemMatch: { label: item.size, stock: { $gte: qty } } },
+            },
+            {
+              $inc: { "sizes.$.stock": -qty },
+              $set: { updatedAt: new Date() },
+            },
+            { session }
+          );
+          if (stockRes.modifiedCount !== 1) {
+            throw new Error("OUT_OF_STOCK");
+          }
+        }
+
+        if (order.couponCode) {
+          await couponsCol.updateOne(
+            { code: order.couponCode, active: true },
+            { $inc: { usedCount: 1 } },
+            { session }
+          );
+        }
+      });
+    } catch (txErr) {
+      if (txErr instanceof Error && txErr.message === "OUT_OF_STOCK") {
+        return NextResponse.json(
+          { error: "One or more artworks in your order just sold out." },
+          { status: 409 }
         );
       }
+      if (txErr instanceof Error && txErr.message === "ORDER_STATE_CONFLICT") {
+        return NextResponse.json({ error: "Order payment state conflict." }, { status: 409 });
+      }
+      throw txErr;
+    } finally {
+      await session.endSession();
+    }
+
+    if (alreadyPaidResult) {
+      return NextResponse.json({ ok: true, alreadyPaid: true });
     }
 
     // Trigger transactional order confirmation email asynchronously with MongoDB idempotency
     sendAndRecordOrderNotification({
       orderId,
       type: "payment_confirmed",
-      targetStatus: "paid"
+      targetStatus: "paid",
     }).catch((emailErr) => {
       console.error("[EMAIL_DISPATCH_WARNING]", emailErr);
     });
 
     return NextResponse.json({ ok: true });
-  } catch {
-    return NextResponse.json({ error: "Could not verify payment" }, { status: 500 });
+  } catch (err) {
+    captureException("payment_verify_error", err, { orderId });
+    return NextResponse.json({ error: "Could not verify payment." }, { status: 500 });
   }
 }

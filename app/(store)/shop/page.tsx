@@ -1,10 +1,10 @@
-import { getStoreProducts } from "@/lib/queries";
+import { getStoreProducts, getCategories } from "@/lib/queries";
 import { ShopClient, ShopClientSkeleton } from "@/components/products/ShopClient";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Shop Artwork — Original Hand-Painted & Printed Canvas | ArtCanvas",
+  title: "Shop Artwork — Original Hand-Painted & Printed Canvas",
   description: "Browse our full collection of original hand-painted artwork and premium printed canvas wall art."
 };
 
@@ -23,10 +23,11 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
     featured: typeof params.featured === "string" ? true : undefined,
     bestseller: typeof params.bestseller === "string" ? true : undefined
   };
-  const products = await getStoreProducts(filters);
+  const [products, categories] = await Promise.all([getStoreProducts(filters), getCategories()]);
+  const categoryList = categories.map((c) => ({ slug: c.slug, name: c.name }));
   return (
     <Suspense fallback={<ShopClientSkeleton />}>
-      <ShopClient products={products} />
+      <ShopClient products={products} categories={categoryList} />
     </Suspense>
   );
 }

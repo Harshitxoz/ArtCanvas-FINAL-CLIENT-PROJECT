@@ -1,7 +1,9 @@
 import nodemailer from "nodemailer";
-import { formatINR } from "@/lib/utils";
+import { escapeHtml, formatINR, safeHttpUrl } from "@/lib/utils";
 import type { OrderStatus, NotificationType, OrderNotificationRecord } from "@/types";
 import { getDb } from "@/lib/db";
+import { createOrderAccessToken } from "@/lib/auth";
+import { captureException, logEvent } from "@/lib/monitoring";
 import { ObjectId } from "mongodb";
 
 export interface EmailOrderItem {
@@ -17,6 +19,7 @@ export interface EmailOrderItem {
 
 export interface EmailOrderData {
   _id?: string | ObjectId | { toString(): string };
+  orderToken?: string;
   paymentId?: string;
   razorpayOrderId?: string;
   total: number;
@@ -99,6 +102,23 @@ function getDefaultFrom(): string {
   );
 }
 
+export function validateEmailConfig() {
+  const from = getDefaultFrom();
+  const isResendConfigured = Boolean(process.env.RESEND_API_KEY?.trim());
+  const isSmtpConfigured = Boolean(
+    process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim()
+  );
+  const isSandboxFromDomain = /@resend\.dev\b/i.test(from);
+  return {
+    from,
+    isResendConfigured,
+    isSmtpConfigured,
+    isSandboxFromDomain,
+    productionReady:
+      (isResendConfigured && !isSandboxFromDomain) || isSmtpConfigured,
+  };
+}
+
 export function getTransporter() {
   const service = process.env.SMTP_SERVICE?.trim();
   const host = process.env.SMTP_HOST?.trim();
@@ -148,6 +168,8 @@ export async function sendEmail(payload: SendEmailPayload): Promise<SendEmailRes
   }
 
   const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  const transporter = getTransporter();
+  let resendError: string | undefined;
 
   // 1. Send via Resend if key exists
   if (resendApiKey) {
@@ -171,23 +193,26 @@ export async function sendEmail(payload: SendEmailPayload): Promise<SendEmailRes
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        const errorMsg = data?.message || data?.error || `Resend HTTP error ${res.status}`;
-        console.error("[EMAIL_DISPATCH_FAIL]", `Provider: Resend | Error: ${errorMsg}`);
-        return { ok: false, provider: "resend", error: String(errorMsg) };
+        resendError = String(data?.message || data?.error || `Resend HTTP error ${res.status}`);
+        logEvent("error", "email_dispatch_fail", { provider: "resend", error: resendError });
+        if (!transporter) {
+          return { ok: false, provider: "resend", error: resendError };
+        }
+      } else {
+        const messageId = String(data?.id || `resend-${Date.now()}`);
+        logEvent("info", "email_sent", { provider: "resend", messageId, recipientCount: validRecipients.length });
+        return { ok: true, provider: "resend", messageId };
       }
-
-      const messageId = String(data?.id || `resend-${Date.now()}`);
-      console.log(`[EMAIL_SENT] Provider: Resend | Id: ${messageId} | To: ${validRecipients.join(", ")}`);
-      return { ok: true, provider: "resend", messageId };
     } catch (err) {
-      const safeError = err instanceof Error ? err.message : "Network error contacting Resend";
-      console.error("[EMAIL_DISPATCH_FAIL]", `Provider: Resend | Network Error: ${safeError}`);
-      return { ok: false, provider: "resend", error: safeError };
+      resendError = err instanceof Error ? err.message : "Network error contacting Resend";
+      captureException("email_dispatch_network_error", err, { provider: "resend" });
+      if (!transporter) {
+        return { ok: false, provider: "resend", error: resendError };
+      }
     }
   }
 
-  // 2. Send via Nodemailer SMTP if configured
-  const transporter = getTransporter();
+  // 2. Fallback or primary via Nodemailer SMTP if intentionally configured
   if (transporter) {
     try {
       const info = await transporter.sendMail({
@@ -200,24 +225,26 @@ export async function sendEmail(payload: SendEmailPayload): Promise<SendEmailRes
       });
 
       const messageId = String(info.messageId || `smtp-${Date.now()}`);
-      console.log(`[EMAIL_SENT] Provider: SMTP | Id: ${messageId} | To: ${validRecipients.join(", ")}`);
+      logEvent("info", "email_sent", { provider: "smtp", messageId, recipientCount: validRecipients.length });
       return { ok: true, provider: "smtp", messageId };
     } catch (err) {
       const safeError = err instanceof Error ? err.message : "SMTP transmission failed";
-      console.error("[EMAIL_DISPATCH_FAIL]", `Provider: SMTP | Error: ${safeError}`);
-      return { ok: false, provider: "smtp", error: safeError };
+      captureException("email_dispatch_fail", err, { provider: "smtp" });
+      return {
+        ok: false,
+        provider: "smtp",
+        error: resendError ? `${resendError}; SMTP fallback failed: ${safeError}` : safeError,
+      };
     }
   }
 
-  // 3. Fallback: Mock mode for development without crashing
-  const mockId = `mock-${Date.now()}`;
-  console.warn(
-    `[EMAIL_DEV_NOTICE] No email provider configured (RESEND_API_KEY or SMTP_USER/PASS).\n` +
-    `Subject: "${payload.subject}"\n` +
-    `Recipient(s): ${validRecipients.join(", ")}\n` +
-    `Order status and history saved cleanly.`
-  );
-  return { ok: true, provider: "mock", messageId: mockId };
+  // 3. No live email provider configured: never report unconfigured mock emails as delivered
+  logEvent("warn", "email_provider_unconfigured", { recipientCount: validRecipients.length });
+  return {
+    ok: false,
+    provider: "mock",
+    error: "No email provider configured (RESEND_API_KEY or SMTP credentials required).",
+  };
 }
 
 // -----------------------------------------------------------------------------
@@ -317,33 +344,42 @@ function renderEmailShell({
   `;
 }
 
+function buildOrderUrl(order: EmailOrderData): string {
+  const orderIdStr = String(order._id || "");
+  const siteUrl = getSiteUrl();
+  if (!orderIdStr) return `${siteUrl}/account/orders`;
+  const tokenQuery = order.orderToken ? `?token=${encodeURIComponent(order.orderToken)}` : "";
+  return `${siteUrl}/order-confirmation/${orderIdStr}${tokenQuery}`;
+}
+
 function renderItemsTableHtml(items: EmailOrderItem[]) {
   const rows = items
     .map((item) => {
       const artTypeLabel = item.artType === "printed-canvas" ? "Printed Canvas" : "Hand-Painted Canvas";
       const frameLabel = item.frame === "framed" ? "Museum Wood Frame" : "Rolled Canvas";
+      const safeImg = safeHttpUrl(item.image);
       return `
         <tr>
           <td style="padding: 14px 10px; border-bottom: 1px solid #f2ede4; vertical-align: top;">
             <table border="0" cellpadding="0" cellspacing="0" role="presentation">
               <tr>
-                ${item.image ? `
+                ${safeImg ? `
                 <td style="vertical-align: top; padding-right: 12px;">
-                  <img src="${item.image}" alt="" width="56" height="56" style="display: block; border-radius: 8px; object-fit: cover; border: 1px solid #e8e2d8;" />
+                  <img src="${escapeHtml(safeImg)}" alt="" width="56" height="56" style="display: block; border-radius: 8px; object-fit: cover; border: 1px solid #e8e2d8;" />
                 </td>` : ""}
                 <td style="vertical-align: top;">
                   <div style="font-size: 14px; font-weight: 700; color: #1a1614; line-height: 1.3;">
-                    ${item.title}
+                    ${escapeHtml(item.title)}
                   </div>
                   <div style="margin-top: 3px; font-size: 12px; color: #7a7267;">
-                    ${artTypeLabel} • Size: <strong style="color: #4a443b;">${item.size || "Standard"}</strong> • ${frameLabel}
+                    ${artTypeLabel} • Size: <strong style="color: #4a443b;">${escapeHtml(item.size || "Standard")}</strong> • ${frameLabel}
                   </div>
                 </td>
               </tr>
             </table>
           </td>
           <td style="padding: 14px 10px; border-bottom: 1px solid #f2ede4; text-align: center; color: #555; vertical-align: middle; font-size: 13px;">
-            ${item.quantity}
+            ${Number(item.quantity) || 1}
           </td>
           <td style="padding: 14px 10px; border-bottom: 1px solid #f2ede4; text-align: right; color: #1a1614; font-weight: 700; vertical-align: middle; font-size: 14px;">
             ${formatINR(item.price * item.quantity)}
@@ -378,7 +414,7 @@ function renderPriceBreakdownHtml(order: EmailOrderData) {
       </tr>
       ${order.discount ? `
       <tr>
-        <td style="padding: 5px 0; color: #1f7a4d;">Discount Applied ${order.couponCode ? `(${order.couponCode})` : ""}</td>
+        <td style="padding: 5px 0; color: #1f7a4d;">Discount Applied ${order.couponCode ? `(${escapeHtml(order.couponCode)})` : ""}</td>
         <td style="padding: 5px 0; text-align: right; color: #1f7a4d; font-weight: 600;">-${formatINR(order.discount)}</td>
       </tr>` : ""}
       <tr>
@@ -400,10 +436,12 @@ function renderPriceBreakdownHtml(order: EmailOrderData) {
 export function buildPaymentConfirmationEmail(order: EmailOrderData) {
   const orderIdStr = String(order._id || "");
   const orderNumber = orderIdStr ? orderIdStr.slice(-8).toUpperCase() : "AC-" + Date.now().toString().slice(-6);
-  const siteUrl = getSiteUrl();
-  const orderUrl = orderIdStr ? `${siteUrl}/order-confirmation/${orderIdStr}` : `${siteUrl}/account/orders`;
+  const orderUrl = buildOrderUrl(order);
   const postal = order.customer.postalCode || order.customer.pincode || "";
   const fullAddress = `${order.customer.address}, ${order.customer.city}, ${order.customer.state} ${postal}`.trim();
+  const safeName = escapeHtml(order.customer.name);
+  const safeAddress = escapeHtml(fullAddress);
+  const safePaymentId = escapeHtml(order.paymentId);
 
   const contentHtml = `
     <!-- Order Snapshot Card -->
@@ -419,7 +457,7 @@ export function buildPaymentConfirmationEmail(order: EmailOrderData) {
             ${order.paymentId ? `
             <tr>
               <td style="font-size: 13px; color: #776e65; padding-bottom: 5px;">
-                <strong>Payment ID:</strong> <span style="font-family: monospace; color: #1a1614;">${order.paymentId}</span>
+                <strong>Payment ID:</strong> <span style="font-family: monospace; color: #1a1614;">${safePaymentId}</span>
               </td>
             </tr>` : ""}
             <tr>
@@ -429,7 +467,7 @@ export function buildPaymentConfirmationEmail(order: EmailOrderData) {
             </tr>
             <tr>
               <td style="font-size: 13px; color: #776e65;">
-                <strong>Delivery Address:</strong> <span style="color: #1a1614;">${fullAddress}</span>
+                <strong>Delivery Address:</strong> <span style="color: #1a1614;">${safeAddress}</span>
               </td>
             </tr>
           </table>
@@ -445,7 +483,7 @@ export function buildPaymentConfirmationEmail(order: EmailOrderData) {
     ${renderPriceBreakdownHtml(order)}
 
     <div style="text-align: center; margin: 28px 0 20px 0;">
-      <a href="${orderUrl}" style="display: inline-block; background-color: #9a5d19; color: #ffffff; text-decoration: none; padding: 13px 30px; border-radius: 26px; font-weight: 700; font-size: 13px; letter-spacing: 0.5px;">
+      <a href="${escapeHtml(orderUrl)}" style="display: inline-block; background-color: #9a5d19; color: #ffffff; text-decoration: none; padding: 13px 30px; border-radius: 26px; font-weight: 700; font-size: 13px; letter-spacing: 0.5px;">
         View Live Order Details →
       </a>
     </div>
@@ -474,7 +512,7 @@ export function buildPaymentConfirmationEmail(order: EmailOrderData) {
   const html = renderEmailShell({
     preheader: `Payment verified for Order #AC-${orderNumber}. Preparing your artwork with care.`,
     badgeText: "✓ Payment Confirmed",
-    heading: `Thank you for your order, ${order.customer.name}!`,
+    heading: `Thank you for your order, ${safeName}!`,
     subheading: "We have confirmed your payment. Our studio team is preparing your artwork for custom framing and secure transit.",
     contentHtml
   });
@@ -512,14 +550,13 @@ export function buildPaymentConfirmationEmail(order: EmailOrderData) {
 export function buildOrderShippedEmail(order: EmailOrderData, shipping: ShippingNotificationData) {
   const orderIdStr = String(order._id || "");
   const orderNumber = orderIdStr ? orderIdStr.slice(-8).toUpperCase() : "AC-" + Date.now().toString().slice(-6);
-  const siteUrl = getSiteUrl();
-  const orderUrl = orderIdStr ? `${siteUrl}/order-confirmation/${orderIdStr}` : `${siteUrl}/account/orders`;
+  const orderUrl = buildOrderUrl(order);
   const postal = order.customer.postalCode || order.customer.pincode || "";
   const fullAddress = `${order.customer.address}, ${order.customer.city}, ${order.customer.state} ${postal}`.trim();
 
   const carrier = shipping.shippingCarrier || order.shippingCarrier || "Standard Studio Courier";
   const trackingNumber = shipping.trackingNumber || order.trackingNumber || "Pending Courier Scan";
-  const trackingUrl = shipping.trackingUrl || order.trackingUrl;
+  const trackingUrl = safeHttpUrl(shipping.trackingUrl || order.trackingUrl);
   const estimatedDelivery = shipping.estimatedDelivery || order.estimatedDelivery;
   const customerMessage = shipping.customerMessage || order.customerMessage;
 
@@ -531,30 +568,30 @@ export function buildOrderShippedEmail(order: EmailOrderData, shipping: Shipping
           <table width="100%" border="0" cellpadding="0" cellspacing="0">
             <tr>
               <td style="font-size: 13px; color: #776e65; padding-bottom: 6px;">
-                <strong>Shipping Courier:</strong> <span style="color: #1a1614; font-weight: bold;">${carrier}</span>
+                <strong>Shipping Courier:</strong> <span style="color: #1a1614; font-weight: bold;">${escapeHtml(carrier)}</span>
               </td>
             </tr>
             <tr>
               <td style="font-size: 13px; color: #776e65; padding-bottom: 6px;">
-                <strong>Tracking Number:</strong> <span style="font-family: monospace; font-size: 14px; color: #1a1614; font-weight: bold;">${trackingNumber}</span>
+                <strong>Tracking Number:</strong> <span style="font-family: monospace; font-size: 14px; color: #1a1614; font-weight: bold;">${escapeHtml(trackingNumber)}</span>
               </td>
             </tr>
             ${estimatedDelivery ? `
             <tr>
               <td style="font-size: 13px; color: #776e65; padding-bottom: 6px;">
-                <strong>Estimated Delivery:</strong> <span style="color: #9a5d19; font-weight: bold;">${estimatedDelivery}</span>
+                <strong>Estimated Delivery:</strong> <span style="color: #9a5d19; font-weight: bold;">${escapeHtml(estimatedDelivery)}</span>
               </td>
             </tr>` : ""}
             <tr>
               <td style="font-size: 13px; color: #776e65;">
-                <strong>Delivering To:</strong> <span style="color: #1a1614;">${fullAddress}</span>
+                <strong>Delivering To:</strong> <span style="color: #1a1614;">${escapeHtml(fullAddress)}</span>
               </td>
             </tr>
           </table>
 
           ${trackingUrl ? `
           <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid #ebd9c5; text-align: center;">
-            <a href="${trackingUrl}" target="_blank" style="display: inline-block; background-color: #9a5d19; color: #ffffff; text-decoration: none; padding: 10px 24px; border-radius: 20px; font-size: 12px; font-weight: 700; letter-spacing: 0.5px;">
+            <a href="${escapeHtml(trackingUrl)}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #9a5d19; color: #ffffff; text-decoration: none; padding: 10px 24px; border-radius: 20px; font-size: 12px; font-weight: 700; letter-spacing: 0.5px;">
               Track Shipment Online →
             </a>
           </div>` : ""}
@@ -565,7 +602,7 @@ export function buildOrderShippedEmail(order: EmailOrderData, shipping: Shipping
     ${customerMessage ? `
     <div style="background-color: #f6f3ee; border-left: 4px solid #9a5d19; padding: 14px 16px; margin-bottom: 22px; border-radius: 0 10px 10px 0;">
       <p style="margin: 0; font-size: 13px; color: #4a443b; font-style: italic;">
-        "${customerMessage}"
+        "${escapeHtml(customerMessage)}"
       </p>
       <span style="display: block; margin-top: 4px; font-size: 11px; color: #887e73;">— ArtCanvas Studio Note</span>
     </div>` : ""}
@@ -577,18 +614,18 @@ export function buildOrderShippedEmail(order: EmailOrderData, shipping: Shipping
     ${renderItemsTableHtml(order.items)}
 
     <div style="text-align: center; margin: 26px 0 10px 0;">
-      <a href="${orderUrl}" style="display: inline-block; background-color: #201a16; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 24px; font-weight: 700; font-size: 13px;">
+      <a href="${escapeHtml(orderUrl)}" style="display: inline-block; background-color: #201a16; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 24px; font-weight: 700; font-size: 13px;">
         View Order Status Online →
       </a>
     </div>
   `;
 
   const html = renderEmailShell({
-    preheader: `Artwork package dispatched via ${carrier}. Tracking: ${trackingNumber}`,
+    preheader: `Artwork package dispatched via ${escapeHtml(carrier)}. Tracking: ${escapeHtml(trackingNumber)}`,
     badgeText: "🚚 Order Dispatched",
     badgeBg: "#e7f2ed",
     badgeColor: "#1d6643",
-    heading: `Your artwork is on its way, ${order.customer.name}!`,
+    heading: `Your artwork is on its way, ${escapeHtml(order.customer.name)}!`,
     subheading: `Your order #AC-${orderNumber} has been safely packed with wooden corner guards and handed over to our courier partner.`,
     contentHtml
   });
@@ -625,8 +662,7 @@ export function buildOrderShippedEmail(order: EmailOrderData, shipping: Shipping
 export function buildOrderDeliveredEmail(order: EmailOrderData) {
   const orderIdStr = String(order._id || "");
   const orderNumber = orderIdStr ? orderIdStr.slice(-8).toUpperCase() : "AC-" + Date.now().toString().slice(-6);
-  const siteUrl = getSiteUrl();
-  const orderUrl = orderIdStr ? `${siteUrl}/order-confirmation/${orderIdStr}` : `${siteUrl}/account/orders`;
+  const orderUrl = buildOrderUrl(order);
 
   const contentHtml = `
     <div style="background-color: #f7faf7; border: 1px solid #d4e8d8; border-radius: 12px; padding: 18px; margin-bottom: 24px; text-align: center;">
@@ -660,7 +696,7 @@ export function buildOrderDeliveredEmail(order: EmailOrderData) {
     </div>
 
     <div style="text-align: center; margin: 26px 0 10px 0;">
-      <a href="${orderUrl}" style="display: inline-block; background-color: #9a5d19; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 24px; font-weight: 700; font-size: 13px;">
+      <a href="${escapeHtml(orderUrl)}" style="display: inline-block; background-color: #9a5d19; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 24px; font-weight: 700; font-size: 13px;">
         Leave Artwork Review / View Details →
       </a>
     </div>
@@ -672,7 +708,7 @@ export function buildOrderDeliveredEmail(order: EmailOrderData) {
     badgeBg: "#eaf6ec",
     badgeColor: "#1f7a4d",
     heading: "Your artwork has arrived!",
-    subheading: `We hope your new canvas brings life and inspiration to your space, ${order.customer.name}.`,
+    subheading: `We hope your new canvas brings life and inspiration to your space, ${escapeHtml(order.customer.name)}.`,
     contentHtml
   });
 
@@ -705,8 +741,7 @@ export function buildOrderStatusEmail(
 ) {
   const orderIdStr = String(order._id || "");
   const orderNumber = orderIdStr ? orderIdStr.slice(-8).toUpperCase() : "AC-" + Date.now().toString().slice(-6);
-  const siteUrl = getSiteUrl();
-  const orderUrl = orderIdStr ? `${siteUrl}/order-confirmation/${orderIdStr}` : `${siteUrl}/account/orders`;
+  const orderUrl = buildOrderUrl(order);
 
   const statusTitles: Record<string, { badge: string; heading: string; desc: string; color: string; bg: string }> = {
     processing: {
@@ -740,9 +775,9 @@ export function buildOrderStatusEmail(
   };
 
   const currentMeta = statusTitles[newStatus] || {
-    badge: newStatus.toUpperCase(),
-    heading: `Order Status Updated: ${newStatus}`,
-    desc: `Your ArtCanvas order #AC-${orderNumber} status has updated to ${newStatus}.`,
+    badge: escapeHtml(newStatus.toUpperCase()),
+    heading: `Order Status Updated: ${escapeHtml(newStatus)}`,
+    desc: `Your ArtCanvas order #AC-${orderNumber} status has updated to ${escapeHtml(newStatus)}.`,
     color: "#9a5d19",
     bg: "#faf7f2"
   };
@@ -750,20 +785,20 @@ export function buildOrderStatusEmail(
   const contentHtml = `
     ${order.refund ? `
     <div style="background-color: #faf5ed; border: 1px solid #ebd9c5; border-radius: 12px; padding: 16px; margin-bottom: 22px;">
-      <p style="margin: 0 0 5px 0; font-size: 13px; color: #776e65;"><strong>Refund ID:</strong> <span style="font-family: monospace; color: #1a1614;">${order.refund.id}</span></p>
+      <p style="margin: 0 0 5px 0; font-size: 13px; color: #776e65;"><strong>Refund ID:</strong> <span style="font-family: monospace; color: #1a1614;">${escapeHtml(order.refund.id)}</span></p>
       <p style="margin: 0 0 5px 0; font-size: 13px; color: #776e65;"><strong>Amount Refunded:</strong> <span style="color: #9a5d19; font-weight: bold;">${formatINR(order.refund.amount)}</span></p>
-      ${order.refund.note ? `<p style="margin: 0; font-size: 13px; color: #776e65;"><strong>Note:</strong> ${order.refund.note}</p>` : ""}
+      ${order.refund.note ? `<p style="margin: 0; font-size: 13px; color: #776e65;"><strong>Note:</strong> ${escapeHtml(order.refund.note)}</p>` : ""}
     </div>` : ""}
 
     ${customMessage ? `
     <div style="background-color: #f7f4ee; border-left: 4px solid #9a5d19; padding: 12px 16px; margin-bottom: 20px;">
-      <p style="margin: 0; font-size: 13px; color: #333;">${customMessage}</p>
+      <p style="margin: 0; font-size: 13px; color: #333;">${escapeHtml(customMessage)}</p>
     </div>` : ""}
 
     ${renderItemsTableHtml(order.items)}
 
     <div style="text-align: center; margin: 24px 0 10px 0;">
-      <a href="${orderUrl}" style="display: inline-block; background-color: #9a5d19; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 24px; font-weight: 700; font-size: 13px;">
+      <a href="${escapeHtml(orderUrl)}" style="display: inline-block; background-color: #9a5d19; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 24px; font-weight: 700; font-size: 13px;">
         View Order Status Online →
       </a>
     </div>
@@ -864,10 +899,12 @@ export async function sendAndRecordOrderNotification(
       return { ok: true, alreadySent: true, messageId: "already-sent" };
     }
 
-    // 4. Build email payload
+    // 4. Build email payload (with scoped guest order access token)
+    const orderToken = await createOrderAccessToken(String(orderDoc._id), resolvedEmail);
     const orderData: EmailOrderData = {
       ...orderDoc,
       _id: String(orderDoc._id),
+      orderToken,
       accountEmail: resolvedEmail,
       guestEmail: orderDoc.customer?.email,
       items: orderDoc.items || [],

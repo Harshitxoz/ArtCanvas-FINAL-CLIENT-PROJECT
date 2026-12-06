@@ -74,10 +74,11 @@ export function ContactForm() {
 
       <div className="mt-6 space-y-4">
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-700 mb-1.5">
+          <label htmlFor="contact-name" className="block text-xs font-semibold uppercase tracking-wider text-neutral-700 mb-1.5">
             Full Name *
           </label>
           <Input
+            id="contact-name"
             required
             placeholder="e.g. Rahul Sharma"
             value={form.name}
@@ -87,10 +88,11 @@ export function ContactForm() {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-700 mb-1.5">
+            <label htmlFor="contact-email" className="block text-xs font-semibold uppercase tracking-wider text-neutral-700 mb-1.5">
               Email Address *
             </label>
             <Input
+              id="contact-email"
               type="email"
               required
               placeholder="you@example.com"
@@ -99,10 +101,11 @@ export function ContactForm() {
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-700 mb-1.5">
+            <label htmlFor="contact-phone" className="block text-xs font-semibold uppercase tracking-wider text-neutral-700 mb-1.5">
               Phone Number
             </label>
             <Input
+              id="contact-phone"
               type="tel"
               placeholder="+91 98765 43210"
               value={form.phone}
@@ -112,10 +115,11 @@ export function ContactForm() {
         </div>
 
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-700 mb-1.5">
+          <label htmlFor="contact-subject" className="block text-xs font-semibold uppercase tracking-wider text-neutral-700 mb-1.5">
             Topic / Inquiry Type
           </label>
           <select
+            id="contact-subject"
             value={form.subject}
             onChange={(e) => setForm({ ...form, subject: e.target.value })}
             className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm text-neutral-800 outline-none transition focus:border-[#9a5d19] focus:ring-1 focus:ring-[#9a5d19]"
@@ -130,10 +134,11 @@ export function ContactForm() {
         </div>
 
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-700 mb-1.5">
+          <label htmlFor="contact-message" className="block text-xs font-semibold uppercase tracking-wider text-neutral-700 mb-1.5">
             Your Message *
           </label>
           <textarea
+            id="contact-message"
             required
             rows={4}
             placeholder="Tell us how we can help..."

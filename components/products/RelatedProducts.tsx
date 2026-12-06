@@ -1,16 +1,12 @@
 import Link from "next/link";
 import Image from "next/image";
-import { getProducts } from "@/lib/queries";
-import { formatINR } from "@/lib/utils";
+import { getRelatedProducts } from "@/lib/queries";
+import { formatINR, optimizeImageUrl } from "@/lib/utils";
 import { minPrice } from "@/lib/product";
 import type { Product } from "@/types";
 
 export async function RelatedProducts({ product }: { product: Product }) {
-  const pool = await getProducts({ category: product.category });
-  const related = pool.filter((p) => p.slug !== product.slug).slice(0, 4);
-  const fallback = related.length
-    ? related
-    : (await getProducts({ artType: product.artType })).filter((p) => p.slug !== product.slug).slice(0, 4);
+  const fallback = await getRelatedProducts(product, 4);
   if (!fallback.length) return null;
   return (
     <section aria-labelledby="related-artworks" className="mt-16">
@@ -22,7 +18,15 @@ export async function RelatedProducts({ product }: { product: Product }) {
         {fallback.map((p) => (
           <Link key={String(p._id || p.slug)} href={`/products/${p.slug}`} className="group overflow-hidden rounded-2xl bg-white shadow-sm transition hover:shadow-md">
             <span className="relative block aspect-[4/5] bg-[#eee9e1]">
-              {p.images[0] ? <Image src={p.images[0]} alt={p.title} fill sizes="(max-width: 1024px) 50vw, 25vw" className="object-cover transition duration-500 group-hover:scale-105" /> : null}
+              {p.images[0] ? (
+                <Image
+                  src={optimizeImageUrl(p.images[0], 600)}
+                  alt={p.title}
+                  fill
+                  sizes="(max-width: 1024px) 50vw, 25vw"
+                  className="object-cover transition duration-500 group-hover:scale-105"
+                />
+              ) : null}
             </span>
             <span className="block p-4">
               <span className="block truncate font-serif text-lg font-bold">{p.title}</span>

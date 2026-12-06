@@ -21,9 +21,13 @@ interface Coupon {
   code: string;
   type: "percentage" | "fixed";
   value: number;
+  minimumOrderValue?: number;
+  maximumDiscount?: number | null;
+  startsAt?: string | null;
   active: boolean;
   expiresAt?: string;
   usageLimit?: number;
+  perCustomerLimit?: number | null;
   usedCount: number;
 }
 
@@ -268,9 +272,13 @@ export function CouponsManager() {
     code: "",
     type: "percentage" as "percentage" | "fixed",
     value: 10,
+    minimumOrderValue: "",
+    maximumDiscount: "",
+    startsAt: "",
     active: true,
     expiresAt: "",
     usageLimit: "",
+    perCustomerLimit: "",
   });
   const [busy, setBusy] = useState(false);
 
@@ -290,10 +298,16 @@ export function CouponsManager() {
       await api("/api/coupons", {
         method: "POST",
         body: JSON.stringify({
-          ...form,
           code: form.code.toUpperCase(),
+          type: form.type,
           value: Number(form.value),
-          usageLimit: form.usageLimit ? Number(form.usageLimit) : undefined,
+          active: form.active,
+          minimumOrderValue: form.minimumOrderValue ? Number(form.minimumOrderValue) : 0,
+          maximumDiscount: form.maximumDiscount ? Number(form.maximumDiscount) : null,
+          startsAt: form.startsAt || null,
+          expiresAt: form.expiresAt || null,
+          usageLimit: form.usageLimit ? Number(form.usageLimit) : null,
+          perCustomerLimit: form.perCustomerLimit ? Number(form.perCustomerLimit) : null,
         }),
       });
       toast.success("Coupon created successfully");
@@ -301,9 +315,13 @@ export function CouponsManager() {
         code: "",
         type: "percentage",
         value: 10,
+        minimumOrderValue: "",
+        maximumDiscount: "",
+        startsAt: "",
         active: true,
         expiresAt: "",
         usageLimit: "",
+        perCustomerLimit: "",
       });
       await load();
     } catch (err) {
@@ -348,8 +366,9 @@ export function CouponsManager() {
         <h2 className="font-serif text-2xl font-bold">Create Coupon</h2>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-black/70">Coupon Code</label>
+            <label htmlFor="coupon-code" className="mb-1 block text-xs font-semibold text-black/70">Coupon Code</label>
             <input
+              id="coupon-code"
               required
               className={inputClass}
               placeholder="e.g. WELCOME10"
@@ -358,8 +377,9 @@ export function CouponsManager() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-black/70">Discount Type</label>
+            <label htmlFor="coupon-type" className="mb-1 block text-xs font-semibold text-black/70">Discount Type</label>
             <select
+              id="coupon-type"
               className={inputClass}
               value={form.type}
               onChange={(e) => setForm((prev) => ({ ...prev, type: e.target.value as "percentage" | "fixed" }))}
@@ -369,8 +389,9 @@ export function CouponsManager() {
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-black/70">Value</label>
+            <label htmlFor="coupon-value" className="mb-1 block text-xs font-semibold text-black/70">Value</label>
             <input
+              id="coupon-value"
               required
               type="number"
               min="1"
@@ -380,8 +401,43 @@ export function CouponsManager() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-black/70">Expiry Date (Optional)</label>
+            <label htmlFor="coupon-min-order" className="mb-1 block text-xs font-semibold text-black/70">Min Order Value (₹)</label>
             <input
+              id="coupon-min-order"
+              type="number"
+              min="0"
+              className={inputClass}
+              placeholder="0"
+              value={form.minimumOrderValue}
+              onChange={(e) => setForm((prev) => ({ ...prev, minimumOrderValue: e.target.value }))}
+            />
+          </div>
+          <div>
+            <label htmlFor="coupon-max-discount" className="mb-1 block text-xs font-semibold text-black/70">Max Discount Cap (₹)</label>
+            <input
+              id="coupon-max-discount"
+              type="number"
+              min="1"
+              className={inputClass}
+              placeholder="No cap if blank"
+              value={form.maximumDiscount}
+              onChange={(e) => setForm((prev) => ({ ...prev, maximumDiscount: e.target.value }))}
+            />
+          </div>
+          <div>
+            <label htmlFor="coupon-starts-at" className="mb-1 block text-xs font-semibold text-black/70">Start Date (Optional)</label>
+            <input
+              id="coupon-starts-at"
+              type="date"
+              className={inputClass}
+              value={form.startsAt}
+              onChange={(e) => setForm((prev) => ({ ...prev, startsAt: e.target.value }))}
+            />
+          </div>
+          <div>
+            <label htmlFor="coupon-expires-at" className="mb-1 block text-xs font-semibold text-black/70">Expiry Date (Optional)</label>
+            <input
+              id="coupon-expires-at"
               type="date"
               className={inputClass}
               value={form.expiresAt}
@@ -389,14 +445,27 @@ export function CouponsManager() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-black/70">Usage Limit (Optional)</label>
+            <label htmlFor="coupon-usage-limit" className="mb-1 block text-xs font-semibold text-black/70">Usage Limit (Optional)</label>
             <input
+              id="coupon-usage-limit"
               type="number"
               min="1"
               className={inputClass}
               placeholder="Unlimited if blank"
               value={form.usageLimit}
               onChange={(e) => setForm((prev) => ({ ...prev, usageLimit: e.target.value }))}
+            />
+          </div>
+          <div>
+            <label htmlFor="coupon-per-customer" className="mb-1 block text-xs font-semibold text-black/70">Per-Customer Limit</label>
+            <input
+              id="coupon-per-customer"
+              type="number"
+              min="1"
+              className={inputClass}
+              placeholder="Unlimited if blank"
+              value={form.perCustomerLimit}
+              onChange={(e) => setForm((prev) => ({ ...prev, perCustomerLimit: e.target.value }))}
             />
           </div>
         </div>

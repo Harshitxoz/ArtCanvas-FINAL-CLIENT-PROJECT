@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "regions": ["bom1"],
+  "functions": {
+    "app/api/payment/webhook/route.ts": {
+      "maxDuration": 30
+    },
+    "app/api/payment/verify/route.ts": {
+      "maxDuration": 30
+    },
+    "app/api/orders/route.ts": {
+      "maxDuration": 30
+    }
+  }
+}

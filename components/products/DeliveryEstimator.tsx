@@ -71,10 +71,13 @@ export function DeliveryEstimator() {
           <div className="flex gap-2">
             <div className="relative flex-1">
               <MapPin size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+              <label htmlFor="delivery-pincode" className="sr-only">Delivery PIN code</label>
               <input
+                id="delivery-pincode"
                 type="text"
                 maxLength={6}
                 inputMode="numeric"
+                aria-label="Enter 6-digit delivery PIN code"
                 value={pincode}
                 onChange={(e) => {
                   setPincode(e.target.value.replace(/\D/g, ""));

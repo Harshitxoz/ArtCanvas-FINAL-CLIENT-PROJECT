@@ -1,15 +1,18 @@
 import Link from "next/link";
 import Image from "next/image";
 import { getCategories } from "@/lib/queries";
+import { optimizeImageUrl } from "@/lib/utils";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Art Categories & Collections | ArtCanvas",
+  title: "Art Categories & Collections",
   description: "Browse original hand-painted canvases and fine art prints by category and style.",
 };
 
 export default async function CategoriesPage() {
   const categories = await getCategories();
-  const defaultImage = "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=600&q=80";
+  const defaultImage = "/images/hero.png";
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
@@ -28,7 +31,7 @@ export default async function CategoriesPage() {
           >
             <div className="relative aspect-[4/3] bg-neutral-100 overflow-hidden">
               <Image
-                src={c.image || defaultImage}
+                src={c.image ? optimizeImageUrl(c.image, 700) : defaultImage}
                 alt={c.name}
                 fill
                 sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"

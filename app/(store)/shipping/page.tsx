@@ -1,7 +1,7 @@
 import { Truck, ShieldCheck, Clock, PackageCheck, AlertCircle } from "lucide-react";
 
 export const metadata = {
-  title: "Shipping & Delivery Policy | ArtCanvas",
+  title: "Shipping & Delivery Policy",
   description: "Learn about our pan-India delivery timelines, museum-grade packaging, and transit insurance.",
 };
 

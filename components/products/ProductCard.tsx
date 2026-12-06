@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Heart, Eye } from "lucide-react";
 import { useWishlistStore } from "@/store/wishlist-store";
 import { useCartStore } from "@/store/cart-store";
-import { formatINR } from "@/lib/utils";
+import { formatINR, optimizeImageUrl } from "@/lib/utils";
 import { toast } from "sonner";
 import { minPrice, totalStock, sizeDiscount } from "@/lib/product";
 import type { Product, ProductSize } from "@/types";
@@ -15,7 +15,8 @@ type DisplayProduct = Product & { status?: Product["status"]; active?: boolean }
 
 function firstImage(p: Product): string {
   const src = p.images && p.images[0];
-  return src || "https://images.unsplash.com/photo-1500534623283-312aade485b7?auto=format&fit=crop&w=700&q=85";
+  const raw = src || "/images/hero.png";
+  return optimizeImageUrl(raw, 700);
 }
 
 export function ProductCard({ product }: { product: DisplayProduct }) {
@@ -52,10 +53,10 @@ export function ProductCard({ product }: { product: DisplayProduct }) {
         <Link href={(("/products/" + product.slug) as never)} title={product.title} className="block min-w-0">
           <h3 className="truncate font-serif text-lg font-bold sm:text-xl">{product.title}</h3>
         </Link>
-        <p className="mt-1 text-sm capitalize text-black/50">{product.category.replace("-", " ")}</p>
+        <p className="mt-1 text-sm capitalize text-black/65">{product.category.replace("-", " ")}</p>
         <div className="mt-2 flex flex-wrap items-baseline gap-2 font-semibold">
           <span>{sizes.length > 1 ? "From " : ""}{formatINR(size ? size.price : min)}</span>
-          {discount > 0 && compareAt ? <span className="text-xs font-normal text-black/50"><s>{formatINR(compareAt)}</s> <span className="font-semibold text-[#1f7a4d]">{discount}% off</span></span> : null}
+          {discount > 0 && compareAt ? <span className="text-xs font-normal text-black/65"><s>{formatINR(compareAt)}</s> <span className="font-semibold text-[#1f7a4d]">{discount}% off</span></span> : null}
         </div>
         <button
           disabled={stock < 1 || !size}

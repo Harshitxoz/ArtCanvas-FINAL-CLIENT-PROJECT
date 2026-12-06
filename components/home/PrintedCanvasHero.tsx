@@ -27,10 +27,14 @@ export function PrintedCanvasHero() {
     const video = videoRef.current;
     if (!video) return;
     video.muted = true;
-    const promise = video.play();
-    if (promise) {
-      promise.then(() => setPlaying(true)).catch(() => setPlaying(false));
-    }
+    const startPlayback = () => {
+      const promise = video.play();
+      if (promise) {
+        promise.then(() => setPlaying(true)).catch(() => setPlaying(false));
+      }
+    };
+    const timer = window.setTimeout(startPlayback, 300);
+    return () => window.clearTimeout(timer);
   }, [failed, reducedMotion]);
 
   const togglePlayback = async () => {
@@ -56,17 +60,24 @@ export function PrintedCanvasHero() {
       aria-label="Premium canvas prints — styled interior introduction"
       className="relative h-[55vh] max-h-[820px] min-h-[420px] overflow-hidden bg-[#17130f] text-white md:h-[60vh] lg:h-[70vh]"
     >
-      {/* z-0: video / fallback image */}
+      {/* z-0: priority poster image for fast LCP + deferred video */}
       <div className="absolute inset-0 z-0">
+        <Image
+          src={POSTER_SRC}
+          alt="Large framed canvas artwork styled above a sofa in a warm modern living room"
+          fill
+          priority
+          sizes="100vw"
+          className="object-cover"
+        />
         {showVideo ? (
           <video
             ref={videoRef}
-            className="h-full w-full object-cover"
-            autoPlay
+            className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${playing ? "opacity-100" : "opacity-0"}`}
             muted
             loop
             playsInline
-            preload="metadata"
+            preload="none"
             poster={POSTER_SRC}
             onError={() => setFailed(true)}
             aria-label="Framed premium canvas artwork styled in a warm modern living room"
@@ -77,16 +88,7 @@ export function PrintedCanvasHero() {
               onError={() => setFailed(true)}
             />
           </video>
-        ) : (
-          <Image
-            src={POSTER_SRC}
-            alt="Large framed canvas artwork styled above a sofa in a warm modern living room"
-            fill
-            priority
-            sizes="100vw"
-            className="object-cover"
-          />
-        )}
+        ) : null}
       </div>
 
       {/* z-10: cinematic gradient overlay (no solid cover) */}

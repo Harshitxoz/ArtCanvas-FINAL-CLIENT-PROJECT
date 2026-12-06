@@ -67,7 +67,7 @@ export function ProductPurchase({ product }: { product: Product }) {
                 className={`rounded-xl border p-3 text-left transition focus-visible:outline-2 focus-visible:outline-[#9a5d19] disabled:cursor-not-allowed disabled:opacity-45 ${on ? "border-[#9a5d19] bg-[#9a5d19]/5" : "border-black/10 hover:border-black/25"}`}>
                 <span className="block text-sm font-semibold">{s.label}</span>
                 <span className="mt-0.5 block text-sm text-black/60">{formatINR(price)}</span>
-                <span className={`mt-1 block text-xs font-medium ${out ? "text-red-700" : (s.stock || 0) <= 3 ? "text-[#9a5d19]" : "text-black/45"}`}>{stockLabel(s.stock || 0)}</span>
+                <span className={`mt-1 block text-xs font-medium ${out ? "text-red-700" : (s.stock || 0) <= 3 ? "text-[#9a5d19]" : "text-black/65"}`}>{stockLabel(s.stock || 0)}</span>
               </button>
             );
           })}
@@ -80,12 +80,12 @@ export function ProductPurchase({ product }: { product: Product }) {
             <button type="button" role="radio" aria-checked={frame === "unframed"} onClick={() => setFrame("unframed")}
               className={`rounded-xl border p-3 text-left transition focus-visible:outline-2 focus-visible:outline-[#9a5d19] ${frame === "unframed" ? "border-[#9a5d19] bg-[#9a5d19]/5" : "border-black/10 hover:border-black/25"}`}>
               <span className="block text-sm font-semibold">Unframed</span>
-              <span className="mt-0.5 block text-xs text-black/55">Canvas only</span>
+              <span className="mt-0.5 block text-xs text-black/65">Canvas only</span>
             </button>
             <button type="button" role="radio" aria-checked={frame === "framed"} onClick={() => setFrame("framed")}
               className={`rounded-xl border p-3 text-left transition focus-visible:outline-2 focus-visible:outline-[#9a5d19] ${frame === "framed" ? "border-[#9a5d19] bg-[#9a5d19]/5" : "border-black/10 hover:border-black/25"}`}>
               <span className="block text-sm font-semibold">Framed</span>
-              <span className="mt-0.5 block text-xs text-black/55">{delta > 0 ? `+ ${formatINR(delta)} framing` : "Ready to hang"}</span>
+              <span className="mt-0.5 block text-xs text-black/65">{delta > 0 ? `+ ${formatINR(delta)} framing` : "Ready to hang"}</span>
             </button>
           </div>
         </fieldset>
@@ -96,7 +96,7 @@ export function ProductPurchase({ product }: { product: Product }) {
           <span className="w-8 text-center tabular-nums" aria-live="polite" aria-label={`Quantity ${safeQty}`}>{safeQty}</span>
           <button type="button" aria-label="Increase quantity" disabled={soldOut || safeQty >= maxQty} onClick={() => setQty(Math.min(maxQty, safeQty + 1))} className="px-4 py-2 text-lg disabled:opacity-40">+</button>
         </div>
-        {!soldOut && stock <= 20 ? <p className="text-xs text-black/50">Max {maxQty} per order</p> : null}
+        {!soldOut && stock <= 20 ? <p className="text-xs text-black/65">Max {maxQty} per order</p> : null}
         {soldOut ? <p className="text-xs font-medium text-red-700">This size is currently unavailable.</p> : null}
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">

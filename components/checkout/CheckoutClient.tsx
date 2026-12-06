@@ -1,7 +1,7 @@
 
 "use client";
 import Script from "next/script";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useCartStore } from "@/store/cart-store";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
@@ -47,8 +47,14 @@ export function CheckoutClient({
   initialUser?: CheckoutInitialUser | null;
 }) {
   const items = useCartStore(s => s.items);
+  const storeHydrated = useCartStore(s => s.hasHydrated);
   const clear = useCartStore(s => s.clear);
+  const [hydrated, setHydrated] = useState(storeHydrated);
   const router = useRouter();
+
+  useEffect(() => {
+    setHydrated(storeHydrated || useCartStore.persist.hasHydrated());
+  }, [storeHydrated]);
   const [loading, setLoading] = useState(false);
   const [coupon, setCoupon] = useState("");
   const [couponCode, setCouponCode] = useState("");
@@ -139,7 +145,8 @@ export function CheckoutClient({
           }
           clear();
           toast.success("Payment successful. Your order is confirmed.");
-          router.push(`/order-confirmation/${data.orderId}` as Route);
+          const tokenParam = data.orderToken ? `?token=${encodeURIComponent(String(data.orderToken))}` : "";
+          router.push(`/order-confirmation/${data.orderId}${tokenParam}` as Route);
         },
         modal: { ondismiss: () => setLoading(false) }
       });
@@ -150,6 +157,16 @@ export function CheckoutClient({
     }
   }
 
+  if (!hydrated) {
+    return (
+      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 sm:py-12 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-10 lg:px-8" aria-busy="true">
+        <h1 className="sr-only">Checkout</h1>
+        <div className="min-h-[460px] animate-pulse rounded-3xl border border-black/8 bg-white p-8 shadow-sm" />
+        <div className="h-[340px] animate-pulse rounded-3xl bg-[#f1ece5]" />
+      </div>
+    );
+  }
+
   if (!items.length) return <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:py-20"><h1 className="text-3xl font-bold sm:text-4xl">Your cart is empty</h1></div>;
 
   return <>
@@ -157,7 +174,7 @@ export function CheckoutClient({
     <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 sm:py-12 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-10 lg:px-8">
       <form onSubmit={submit} className="min-w-0 rounded-3xl border border-black/8 bg-white p-5 sm:p-8">
         <h1 className="text-3xl font-bold sm:text-4xl">Checkout</h1>
-        <p className="mt-2 text-sm text-black/55">Your payment is processed through Razorpay after your order is validated.</p>
+        <p className="mt-2 text-sm text-black/65">Your payment is processed through Razorpay after your order is validated.</p>
 
         {initialUser?.isLoggedIn && (
           <div className="mt-5 rounded-2xl bg-[#faf6f0] border border-[#e8ded1] p-3.5 text-xs text-neutral-700 flex flex-wrap items-center justify-between gap-2">

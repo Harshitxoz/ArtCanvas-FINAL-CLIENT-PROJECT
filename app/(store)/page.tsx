@@ -6,11 +6,13 @@ import { ArtFinderBanner } from "@/components/home/ArtFinderBanner";
 import { WhyChooseUs } from "@/components/home/WhyChooseUs";
 import { getSettings } from "@/lib/settings";
 
+export const dynamic = "force-dynamic";
+
 export default async function HomePage() {
   const settings = await getSettings();
 
   return (
-    <main>
+    <div>
       <Hero
         headline={settings.headline}
         subheadline={settings.subheadline}
@@ -21,6 +23,6 @@ export default async function HomePage() {
       <FeaturedCollection />
       <ArtFinderBanner />
       <WhyChooseUs />
-    </main>
+    </div>
   );
 }

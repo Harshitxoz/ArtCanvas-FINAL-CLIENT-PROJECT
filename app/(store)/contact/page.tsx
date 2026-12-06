@@ -2,7 +2,7 @@ import { ContactForm } from "@/components/contact/ContactForm";
 import { Mail, Phone, MapPin, Clock, MessageSquareQuote } from "lucide-react";
 
 export const metadata = {
-  title: "Contact Us & Studio Inquiries | ArtCanvas",
+  title: "Contact Us & Studio Inquiries",
   description: "Connect with the ArtCanvas team for custom paintings, framing options, and order support.",
 };
 
@@ -32,7 +32,7 @@ export default function ContactPage() {
                 <a href="mailto:support@artcanvas.com" className="text-sm font-medium text-neutral-900 hover:text-[#9a5d19] hover:underline">
                   support@artcanvas.com
                 </a>
-                <p className="text-xs text-neutral-400 mt-0.5">Average reply time within 4 hours</p>
+                <p className="text-xs text-neutral-600 mt-0.5">Average reply time within 4 hours</p>
               </div>
             </div>
 
@@ -45,7 +45,7 @@ export default function ContactPage() {
                 <a href="tel:+919876543210" className="text-sm font-medium text-neutral-900 hover:text-[#9a5d19] hover:underline">
                   +91 98765 43210
                 </a>
-                <p className="text-xs text-neutral-400 mt-0.5">Mon–Sat, 10:00 AM – 7:00 PM IST</p>
+                <p className="text-xs text-neutral-600 mt-0.5">Mon–Sat, 10:00 AM – 7:00 PM IST</p>
               </div>
             </div>
 
@@ -68,7 +68,7 @@ export default function ContactPage() {
               <div>
                 <p className="text-xs font-semibold uppercase text-neutral-500">Working Hours</p>
                 <p className="text-sm text-neutral-800">Monday to Saturday: 10:00 AM – 7:00 PM</p>
-                <p className="text-xs text-neutral-400 mt-0.5">Closed on National Holidays</p>
+                <p className="text-xs text-neutral-600 mt-0.5">Closed on National Holidays</p>
               </div>
             </div>
           </div>

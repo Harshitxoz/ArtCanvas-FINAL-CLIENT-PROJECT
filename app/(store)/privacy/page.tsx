@@ -1,5 +1,5 @@
 export const metadata = {
-  title: "Privacy Policy | ArtCanvas",
+  title: "Privacy Policy",
   description: "Learn how ArtCanvas collects, protects, and handles your personal information.",
 };
 

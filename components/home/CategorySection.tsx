@@ -1,10 +1,11 @@
 import Link from "next/link";
 import Image from "next/image";
 import { getCategories } from "@/lib/queries";
+import { optimizeImageUrl } from "@/lib/utils";
 
 export async function CategorySection() {
   const categories = await getCategories();
-  const defaultImage = "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=600&q=80";
+  const defaultImage = "/images/hero.png";
 
   return (
     <section className="bg-white py-16">
@@ -21,7 +22,7 @@ export async function CategorySection() {
             <Link href={`/categories/${c.slug}`} key={c.slug} className="group text-center">
               <div className="relative mx-auto aspect-square max-w-[130px] overflow-hidden rounded-full border-4 border-white shadow-md bg-[#eee9e1]">
                 <Image
-                  src={c.image || defaultImage}
+                  src={c.image ? optimizeImageUrl(c.image, 400) : defaultImage}
                   alt={c.name}
                   fill
                   sizes="130px"

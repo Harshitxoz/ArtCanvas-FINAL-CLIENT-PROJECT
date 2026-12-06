@@ -1,4 +1,4 @@
-import { getStoreProducts } from "@/lib/queries";
+import { getStoreProducts, getCategories } from "@/lib/queries";
 import { ShopClient } from "@/components/products/ShopClient";
 import { PrintedCanvasHero } from "@/components/home/PrintedCanvasHero";
 import { PrintedCanvasRooms } from "@/components/home/PrintedCanvasRooms";
@@ -6,7 +6,7 @@ import Image from "next/image";
 import { Suspense } from "react";
 
 export const metadata = {
-  title: "Printed Canvas — Premium Canvas Prints | ArtCanvas",
+  title: "Printed Canvas — Premium Canvas Prints",
   description: "Premium printed canvas reproductions for adding beautiful art to your space.",
 };
 
@@ -16,22 +16,26 @@ export default async function PrintedPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const products = await getStoreProducts({
-    artType: "printed-canvas",
-    category: typeof params.category === "string" ? params.category : undefined,
-    search: typeof params.q === "string" ? params.q : undefined,
-    minPrice: typeof params.minPrice === "string" ? params.minPrice : undefined,
-    maxPrice: typeof params.maxPrice === "string" ? params.maxPrice : undefined,
-    frame: typeof params.frame === "string" ? params.frame : undefined,
-    availability: typeof params.availability === "string" ? params.availability : undefined,
-    sizes:
-      typeof params.size === "string"
-        ? [params.size]
-        : Array.isArray(params.size)
-          ? params.size
-          : undefined,
-    sort: typeof params.sort === "string" ? params.sort : "featured",
-  });
+  const [products, categories] = await Promise.all([
+    getStoreProducts({
+      artType: "printed-canvas",
+      category: typeof params.category === "string" ? params.category : undefined,
+      search: typeof params.q === "string" ? params.q : undefined,
+      minPrice: typeof params.minPrice === "string" ? params.minPrice : undefined,
+      maxPrice: typeof params.maxPrice === "string" ? params.maxPrice : undefined,
+      frame: typeof params.frame === "string" ? params.frame : undefined,
+      availability: typeof params.availability === "string" ? params.availability : undefined,
+      sizes:
+        typeof params.size === "string"
+          ? [params.size]
+          : Array.isArray(params.size)
+            ? params.size
+            : undefined,
+      sort: typeof params.sort === "string" ? params.sort : "featured",
+    }),
+    getCategories(),
+  ]);
+  const categoryList = categories.map((c) => ({ slug: c.slug, name: c.name }));
 
   return (
     <>
@@ -64,6 +68,8 @@ export default async function PrintedPage({
             intro="High-quality canvas reproductions that bring colour, calm and character into everyday spaces."
             basePath="/printed-canvas"
             lockedType="printed-canvas"
+            headingLevel="h2"
+            categories={categoryList}
           />
         </Suspense>
       </div>

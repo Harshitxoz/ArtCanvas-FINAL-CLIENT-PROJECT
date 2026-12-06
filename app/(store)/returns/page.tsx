@@ -2,7 +2,7 @@ import { RotateCcw, ShieldCheck, HelpCircle, FileCheck2 } from "lucide-react";
 import Link from "next/link";
 
 export const metadata = {
-  title: "Return & Replacement Policy | ArtCanvas",
+  title: "Return & Replacement Policy",
   description: "Our 7-day transit damage replacement guarantee and return policy.",
 };
 

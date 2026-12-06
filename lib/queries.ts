@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { ObjectId, type Sort } from "mongodb";
 import { getDb } from "./db";
 import productsJson from "@/data/products.json";
@@ -78,13 +79,6 @@ export async function getProducts(filters?: ShopFilters): Promise<Product[]> {
   const q = filters?.search?.trim();
   try {
     const db = await getDb();
-    try {
-      await db.collection("products").createIndexes([
-        { key: { slug: 1 }, name: "slug_unique", unique: true },
-        { key: { artType: 1, category: 1 } },
-        { key: { createdAt: -1 } }
-      ]);
-    } catch { /* indexes may already exist */ }
     const baseQuery: Record<string, unknown> = {
       $and: [
         { $or: [{ status: "published" }, { status: { $exists: false } }] },
@@ -191,7 +185,7 @@ export async function getProducts(filters?: ShopFilters): Promise<Product[]> {
   return applySort(filtered, filters?.sort);
 }
 
-export async function getProductBySlug(slug: string) {
+export const getProductBySlug = cache(async (slug: string) => {
   try {
     const db = await getDb();
     const doc = await db.collection("products").findOne({
@@ -205,6 +199,52 @@ export async function getProductBySlug(slug: string) {
     }
   } catch { /* fall through to seed data */ }
   return fallbackProducts.find(p => p.slug === slug && p.active) ?? null;
+});
+
+/**
+ * Fetches up to `limit` related products in a single DB roundtrip (category preferred, falling back to artType).
+ */
+export async function getRelatedProducts(product: Product, limit = 4): Promise<Product[]> {
+  try {
+    const db = await getDb();
+    const docs = await db
+      .collection("products")
+      .find(
+        {
+          slug: { $ne: product.slug },
+          $and: [
+            { $or: [{ status: "published" }, { status: { $exists: false } }] },
+            { $or: [{ active: true }, { active: { $exists: false } }] },
+            { $or: [{ category: product.category }, { artType: product.artType }] },
+          ],
+        },
+        {
+          projection: {
+            _id: 1,
+            title: 1,
+            slug: 1,
+            images: 1,
+            artType: 1,
+            category: 1,
+            sizes: 1,
+            featured: 1,
+            active: 1,
+          },
+        }
+      )
+      .sort({ featured: -1, createdAt: -1 })
+      .limit(12)
+      .toArray();
+
+    const mapped = docs.map((d) => normalize(d as Record<string, unknown>)).filter(isVisibleToStorefront);
+    const sameCategory = mapped.filter((p) => p.category === product.category);
+    const sameType = mapped.filter((p) => p.category !== product.category);
+    return [...sameCategory, ...sameType].slice(0, limit);
+  } catch {
+    return fallbackProducts
+      .filter((p) => isVisibleToStorefront(p) && p.slug !== product.slug)
+      .slice(0, limit);
+  }
 }
 
 export async function getStoreFilters() {
@@ -231,14 +271,29 @@ export async function getStoreProducts(filters: ShopFilters): Promise<Product[]>
   return getProducts(filters);
 }
 
-export async function getCategories(): Promise<Category[]> {
+const CATEGORIES_CACHE_TTL_MS = 15_000;
+let cachedCategories: { value: Category[]; expiresAt: number } | null = null;
+
+export function invalidateCategoriesCache() {
+  cachedCategories = null;
+}
+
+export const getCategories = cache(async (): Promise<Category[]> => {
+  const now = Date.now();
+  if (cachedCategories && cachedCategories.expiresAt > now) {
+    return cachedCategories.value;
+  }
   try {
     const db = await getDb();
     const docs = await db.collection("categories").find({ active: true }).sort({ name: 1 }).toArray();
-    if (docs.length) return docs.map(d => ({ ...d, _id: String(d._id) })) as Category[];
+    if (docs.length) {
+      const mapped = docs.map(d => ({ ...d, _id: String(d._id) })) as Category[];
+      cachedCategories = { value: mapped, expiresAt: Date.now() + CATEGORIES_CACHE_TTL_MS };
+      return mapped;
+    }
   } catch { /* fall through to seed data */ }
   return categoriesJson as Category[];
-}
+});
 
 export function categorySlug(name: string): string {
   return name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -275,14 +330,6 @@ export async function getProductById(id: string) {
 
 export async function getAllProductsAdmin(): Promise<Product[]> {
   const db = await getDb();
-  try {
-    await db.collection("products").createIndexes([
-      { key: { slug: 1 }, name: "slug_unique", unique: true },
-      { key: { status: 1, createdAt: -1 } },
-      { key: { artType: 1, category: 1 } },
-      { key: { createdAt: -1 } }
-    ]);
-  } catch { /* indexes may already exist */ }
   const docs = await db.collection("products").find({}).sort({ createdAt: -1 }).limit(500).toArray();
   return docs.map(d => ({ ...d, _id: String(d._id) }) as Product);
 }

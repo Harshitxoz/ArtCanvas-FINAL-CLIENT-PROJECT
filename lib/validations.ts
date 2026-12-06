@@ -90,14 +90,49 @@ export const productSchema = z.object({
 
 
 export const registerSchema = z.object({
-  name: z.string().min(2).max(80),
-  email: z.string().email(),
-  password: z.string().min(8).max(72)
+  name: z.string().trim().min(2, "Name must be at least 2 characters.").max(80),
+  email: z.string().trim().email("Please enter a valid email address."),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters.")
+    .max(72)
+    .regex(/[A-Za-z]/, "Password must contain at least one letter.")
+    .regex(/\d/, "Password must contain at least one number.")
 });
 
 export const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1)
+});
+
+const strongPassword = z
+  .string()
+  .min(8, "Password must be at least 8 characters.")
+  .max(72)
+  .regex(/[A-Za-z]/, "Password must contain at least one letter.")
+  .regex(/\d/, "Password must contain at least one number.");
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().email("Please enter a valid email address.").max(160)
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().min(20, "Reset token is missing or invalid.").max(200),
+  password: strongPassword
+});
+
+export const profileUpdateSchema = z.object({
+  name: z.string().trim().min(2, "Name must be at least 2 characters.").max(80),
+  phone: z.string().trim().max(20).optional().default(""),
+  address: z.string().trim().max(250).optional().default(""),
+  city: z.string().trim().max(100).optional().default(""),
+  state: z.string().trim().max(100).optional().default(""),
+  postalCode: z.string().trim().max(20).optional().default("")
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Current password is required.").max(72),
+  newPassword: strongPassword
 });
 
 export const orderStatusSchema = z.object({
@@ -123,6 +158,18 @@ export const orderShippingSchema = z.object({
 export const orderRefundSchema = z.object({
   amount: z.number().positive().max(10000000),
   note: z.string().max(2000).optional().or(z.literal(""))
+});
+
+export const paymentCreateOrderSchema = z.object({
+  orderId: z.string().trim().min(1, "Order ID is required."),
+  orderToken: z.string().trim().optional()
+});
+
+export const paymentVerifySchema = z.object({
+  orderId: z.string().trim().min(1, "Order ID is required."),
+  razorpayOrderId: z.string().trim().min(1, "Razorpay order ID is required."),
+  paymentId: z.string().trim().min(1, "Payment ID is required."),
+  signature: z.string().trim().min(1, "Signature is required.")
 });
 
 export const orderSchema = z.object({

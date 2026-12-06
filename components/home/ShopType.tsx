@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Play, Sparkles } from "lucide-react";
 
 const cards = [
@@ -11,7 +12,7 @@ const cards = [
     text: "Original artwork with visible brushwork, real texture and the personality of the artist.",
     tag: "Hand-Painted Originals",
     video: "/videos/hand-painted.mp4",
-    image: "/images/hero.png",
+    image: "/images/true-craftsmanship.png",
   },
   {
     href: "/printed-canvas" as const,
@@ -19,13 +20,32 @@ const cards = [
     text: "Premium canvas reproductions designed to make your home feel considered, warm and personal.",
     tag: "Premium Canvas Prints",
     video: "/videos/art-for-your-space.mp4",
-    image: "/images/hero.png",
+    image: "/images/living-room.png",
   },
 ];
 
 export function ShopType() {
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [loadVideos, setLoadVideos] = useState(false);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setLoadVideos(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "150px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <section className="bg-[#f4efe7] py-16 sm:py-20">
+    <section ref={sectionRef} className="bg-[#f4efe7] py-16 sm:py-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mb-9 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -36,7 +56,7 @@ export function ShopType() {
               Two ways to bring art home.
             </h2>
           </div>
-          <p className="max-w-md text-sm leading-6 text-black/55">
+          <p className="max-w-md text-sm leading-6 text-black/65">
             One story, two experiences — collect an original, or bring the feeling home with a
             premium print.
           </p>
@@ -50,19 +70,27 @@ export function ShopType() {
               className="group relative min-h-[420px] overflow-hidden rounded-[2rem] bg-[#17130f] text-white sm:min-h-[500px]"
             >
               <div className="absolute inset-0">
-                <video
-                  className="h-full w-full object-cover opacity-70 transition duration-1000 group-hover:scale-105"
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
-                  preload="metadata"
-                  poster={card.image}
-                  aria-hidden="true"
-                >
-                  <source src={card.video} type="video/mp4" />
-                </video>
-                <Image src={card.image} alt="" fill className="object-cover opacity-0" />
+                <Image
+                  src={card.image}
+                  alt={card.title}
+                  fill
+                  sizes="(max-width: 1024px) 100vw, 50vw"
+                  className="object-cover opacity-75 transition duration-1000 group-hover:scale-105"
+                />
+                {loadVideos ? (
+                  <video
+                    className="relative h-full w-full object-cover opacity-70 transition duration-1000 group-hover:scale-105"
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    preload="none"
+                    poster={card.image}
+                    aria-hidden="true"
+                  >
+                    <source src={card.video} type="video/mp4" />
+                  </video>
+                ) : null}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/10" />
               </div>
 

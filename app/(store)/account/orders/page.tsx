@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { OrderTrackingStepper } from "@/components/checkout/OrderTrackingStepper";
 
 export const metadata = {
-  title: "My Orders | ArtCanvas",
+  title: "My Orders",
   description: "View your order history and tracking updates.",
 };
 
@@ -56,23 +56,24 @@ export default async function OrdersPage() {
   let orders: (OrderDocument & { _id: ObjectId })[] = [];
   try {
     const db = await getDb();
-    const userEmail = (user.email || "").toLowerCase().trim();
-    const query = userEmail
-      ? { $or: [{ userId: new ObjectId(user.id) }, { "customer.email": userEmail }] }
-      : { userId: new ObjectId(user.id) };
+    const userObjectId = ObjectId.isValid(user.id) ? new ObjectId(user.id) : null;
+    if (userObjectId) {
+      // Only match orders owned by this authenticated userId; also include email match
+      // ONLY if this user's email address has been cryptographically verified.
+      const userDoc = await db
+        .collection("users")
+        .findOne({ _id: userObjectId }, { projection: { emailVerified: 1 } });
+      const userEmail = (user.email || "").toLowerCase().trim();
+      const query =
+        userDoc?.emailVerified === true && userEmail
+          ? { $or: [{ userId: userObjectId }, { "customer.email": userEmail }] }
+          : { userId: userObjectId };
 
-    orders = (await db
-      .collection("orders")
-      .find(query)
-      .sort({ createdAt: -1 })
-      .toArray()) as (OrderDocument & { _id: ObjectId })[];
-
-    // Auto-link any previous guest orders matching this customer's email
-    if (userEmail && orders.length) {
-      db.collection("orders").updateMany(
-        { "customer.email": userEmail, userId: { $exists: false } },
-        { $set: { userId: new ObjectId(user.id) } }
-      ).catch(() => {});
+      orders = (await db
+        .collection("orders")
+        .find(query)
+        .sort({ createdAt: -1 })
+        .toArray()) as (OrderDocument & { _id: ObjectId })[];
     }
   } catch (err) {
     console.error("[ACCOUNT_ORDERS_ERROR]", err);

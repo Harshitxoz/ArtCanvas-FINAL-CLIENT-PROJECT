@@ -3,6 +3,8 @@ import { ObjectId, type Db } from "mongodb";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { rateLimit } from "@/lib/rate-limit";
+import { parseJsonBody } from "@/lib/utils";
 import productsJson from "@/data/products.json";
 import type { Review } from "@/types";
 
@@ -131,6 +133,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "reviews", 10, 15 * 60 * 1000);
+  if (limited) return limited;
+
   try {
     const user = await getSession();
     if (!user) {
@@ -140,8 +145,11 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = await req.json();
-    const parsed = createReviewSchema.safeParse(body);
+    const parsedBody = await parseJsonBody(req);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+    }
+    const parsed = createReviewSchema.safeParse(parsedBody.data);
 
     if (!parsed.success) {
       return NextResponse.json(

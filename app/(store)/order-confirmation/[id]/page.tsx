@@ -3,23 +3,108 @@ import Image from "next/image";
 import Link from "next/link";
 import { ObjectId } from "mongodb";
 import { getDb } from "@/lib/db";
-import { formatINR } from "@/lib/utils";
-import { CheckCircle2, PackageCheck, Truck, ShieldCheck, Mail, Phone, MapPin } from "lucide-react";
+import { getSession, verifyOrderAccessToken } from "@/lib/auth";
+import { formatINR, safeHttpUrl } from "@/lib/utils";
+import { CheckCircle2, Clock, AlertCircle, XCircle, PackageCheck, Truck, ShieldCheck, Mail, Phone, MapPin, Lock } from "lucide-react";
 import { OrderConfirmationActions } from "@/components/checkout/OrderConfirmationActions";
 import { OrderTrackingStepper } from "@/components/checkout/OrderTrackingStepper";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
-  title: "Order Confirmed | ArtCanvas",
-  description: "Your order and payment have been confirmed. Thank you for supporting fine art.",
+  title: "Order Details",
+  description: "View your ArtCanvas order status and tracking updates.",
 };
+
+function getOrderBanner(status: string, paymentStatus: string) {
+  const s = status.toLowerCase();
+  const p = paymentStatus.toLowerCase();
+
+  if (s === "cancelled") {
+    return {
+      badge: "Order Cancelled",
+      badgeClass: "bg-rose-100 text-rose-800",
+      iconBg: "bg-rose-50 text-rose-600",
+      icon: <XCircle size={36} />,
+      title: "This order was cancelled",
+      subtitle: "If a payment was captured, any eligible refund will be processed to your original payment method.",
+    };
+  }
+  if (s === "refunded") {
+    return {
+      badge: "Refund Processed",
+      badgeClass: "bg-orange-100 text-orange-800",
+      iconBg: "bg-orange-50 text-orange-600",
+      icon: <AlertCircle size={36} />,
+      title: "Order refunded",
+      subtitle: "A refund has been issued for this purchase. It typically settles within 5–7 business days.",
+    };
+  }
+  if (p === "failed") {
+    return {
+      badge: "Payment Failed",
+      badgeClass: "bg-rose-100 text-rose-800",
+      iconBg: "bg-rose-50 text-rose-600",
+      icon: <XCircle size={36} />,
+      title: "Payment could not be verified",
+      subtitle: "No charge was confirmed for this order. Please retry checkout or contact our studio team.",
+    };
+  }
+  if (p !== "paid") {
+    return {
+      badge: "Payment Pending",
+      badgeClass: "bg-amber-100 text-amber-800",
+      iconBg: "bg-amber-50 text-amber-600",
+      icon: <Clock size={36} />,
+      title: "Awaiting payment confirmation",
+      subtitle: "Your order has been created and is waiting for Razorpay payment verification before studio preparation begins.",
+    };
+  }
+  if (s === "delivered") {
+    return {
+      badge: "Delivered",
+      badgeClass: "bg-emerald-100 text-emerald-800",
+      iconBg: "bg-emerald-50 text-emerald-600",
+      icon: <CheckCircle2 size={36} />,
+      title: "Your artwork has been delivered!",
+      subtitle: "Thank you for collecting with ArtCanvas. We hope this piece transforms your space.",
+    };
+  }
+  if (s === "shipped") {
+    return {
+      badge: "Dispatched & In Transit",
+      badgeClass: "bg-blue-100 text-blue-800",
+      iconBg: "bg-blue-50 text-blue-600",
+      icon: <Truck size={36} />,
+      title: "Your artwork is on its way!",
+      subtitle: "Your order has been packed with protective corner guards and handed over to our courier partner.",
+    };
+  }
+  return {
+    badge: "Payment Verified & Confirmed",
+    badgeClass: "bg-emerald-100 text-emerald-800",
+    iconBg: "bg-emerald-50 text-emerald-600",
+    icon: <CheckCircle2 size={36} />,
+    title: "Thank you for your order!",
+    subtitle: "We have received your payment. Our studio team is preparing your canvas for custom framing and secure transit.",
+  };
+}
 
 export default async function OrderConfirmationPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ token?: string }>;
 }) {
   const { id } = await params;
+  const { token } = await searchParams;
   if (!ObjectId.isValid(id)) return notFound();
+
+  const [session, hasToken] = await Promise.all([
+    getSession(),
+    token ? verifyOrderAccessToken(token, id) : Promise.resolve(false),
+  ]);
 
   let order = null;
   try {
@@ -31,26 +116,61 @@ export default async function OrderConfirmationPage({
 
   if (!order) return notFound();
 
+  const isAdmin = session?.role === "admin";
+  const isOwner = Boolean(session && order.userId && String(order.userId) === session.id);
+
+  if (!isAdmin && !isOwner && !hasToken) {
+    return (
+      <section className="mx-auto max-w-lg px-4 py-20 text-center">
+        <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#f6f1ea] text-[#9a5d19]">
+          <Lock size={30} />
+        </div>
+        <h1 className="font-serif text-3xl font-bold text-neutral-900">Order Access Protected</h1>
+        <p className="mt-3 text-sm leading-6 text-neutral-600">
+          {session
+            ? "You do not have permission to view this order."
+            : "Please sign in with the account that placed this order, or open the secure link from your order confirmation email."}
+        </p>
+        <div className="mt-7 flex flex-wrap justify-center gap-3">
+          {!session && (
+            <Link
+              href={`/login?redirect=${encodeURIComponent(`/order-confirmation/${id}`)}`}
+              className="rounded-full bg-[#9a5d19] px-6 py-3 text-sm font-semibold text-white hover:bg-[#7f4b12]"
+            >
+              Sign In
+            </Link>
+          )}
+          <Link
+            href="/shop"
+            className="rounded-full border border-black/15 px-6 py-3 text-sm font-semibold text-neutral-800 hover:bg-black/5"
+          >
+            Back to Shop
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
   const orderNumber = String(order._id).slice(-8).toUpperCase();
   const postal = order.customer.postalCode || order.customer.pincode || "";
+  const banner = getOrderBanner(String(order.status || "pending"), String(order.paymentStatus || "pending"));
+  const trackingHref = safeHttpUrl(order.trackingUrl);
 
   return (
     <div className="min-h-screen bg-[#faf8f5] py-10 px-4 sm:px-6 lg:px-8 print:bg-white print:p-0">
       <div className="mx-auto max-w-4xl">
-        {/* Success Banner */}
+        {/* Status-Aware Banner */}
         <div className="rounded-3xl border border-black/8 bg-white p-6 sm:p-10 shadow-sm text-center print:border-none print:shadow-none">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-            <CheckCircle2 size={36} />
+          <div className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full ${banner.iconBg}`}>
+            {banner.icon}
           </div>
-          <span className="inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-800">
-            Payment Verified & Confirmed
+          <span className={`inline-block rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider ${banner.badgeClass}`}>
+            {banner.badge}
           </span>
           <h1 className="mt-3 font-serif text-3xl font-bold tracking-tight text-neutral-900 sm:text-4xl">
-            Thank you for your order!
+            {banner.title}
           </h1>
-          <p className="mt-2 text-sm text-neutral-600 sm:text-base">
-            We have received your payment. Our studio team is preparing your canvas for custom framing and secure transit.
-          </p>
+          <p className="mt-2 text-sm text-neutral-600 sm:text-base">{banner.subtitle}</p>
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-xs font-medium text-neutral-600 sm:text-sm">
             <span className="rounded-lg bg-neutral-100 px-3 py-1.5 font-mono">
@@ -75,14 +195,13 @@ export default async function OrderConfirmationPage({
             status={order.status}
             shippingCarrier={order.shippingCarrier}
             trackingNumber={order.trackingNumber}
-            trackingUrl={order.trackingUrl}
+            trackingUrl={trackingHref}
             estimatedDelivery={order.estimatedDelivery}
           />
         </div>
 
         {/* Order Details Grid */}
         <div className="mt-8 grid gap-8 md:grid-cols-3">
-          {/* Main items summary */}
           <div className="md:col-span-2 space-y-6">
             <div className="rounded-3xl border border-black/8 bg-white p-6 shadow-sm print:border-none print:shadow-none">
               <div className="flex items-center justify-between border-b border-neutral-100 pb-4">
@@ -90,13 +209,13 @@ export default async function OrderConfirmationPage({
                   <PackageCheck size={20} className="text-[#9a5d19]" />
                   Purchased Artworks ({order.items.length})
                 </h2>
-                <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+                <span className="text-xs font-semibold uppercase tracking-wider text-neutral-700 bg-neutral-100 px-2.5 py-1 rounded-full">
                   Status: {order.status}
                 </span>
               </div>
 
               <div className="divide-y divide-neutral-100">
-                {order.items.map((item: any, idx: number) => (
+                {order.items.map((item: { image?: string; title: string; slug: string; size: string; frame?: string; quantity: number; price: number }, idx: number) => (
                   <div key={idx} className="flex gap-4 py-4 items-center">
                     <div className="relative h-20 w-16 shrink-0 overflow-hidden rounded-xl bg-neutral-100 border border-neutral-200">
                       {item.image ? (
@@ -108,7 +227,7 @@ export default async function OrderConfirmationPage({
                           className="object-cover"
                         />
                       ) : (
-                        <div className="grid h-full w-full place-items-center text-xs text-neutral-400">Art</div>
+                        <div className="grid h-full w-full place-items-center text-xs text-neutral-600">Art</div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -131,7 +250,7 @@ export default async function OrderConfirmationPage({
                     <div className="text-right">
                       <p className="font-semibold text-neutral-900">{formatINR(item.price * item.quantity)}</p>
                       {item.quantity > 1 && (
-                        <p className="text-[11px] text-neutral-400">{formatINR(item.price)} each</p>
+                        <p className="text-[11px] text-neutral-600">{formatINR(item.price)} each</p>
                       )}
                     </div>
                   </div>
@@ -155,13 +274,12 @@ export default async function OrderConfirmationPage({
                   <span>{order.shipping > 0 ? formatINR(order.shipping) : "FREE"}</span>
                 </div>
                 <div className="flex justify-between border-t border-neutral-200 pt-3 text-base font-bold text-neutral-900">
-                  <span>Total Paid (INR)</span>
+                  <span>{order.paymentStatus === "paid" ? "Total Paid (INR)" : "Order Total (INR)"}</span>
                   <span className="text-lg text-[#9a5d19]">{formatINR(order.total)}</span>
                 </div>
               </div>
             </div>
 
-            {/* Shipping & Delivery Tracker */}
             <div className="rounded-3xl border border-black/8 bg-white p-6 shadow-sm print:border-none print:shadow-none">
               <h3 className="font-serif text-lg font-bold text-neutral-900 flex items-center gap-2 mb-3">
                 <Truck size={18} className="text-[#9a5d19]" />
@@ -177,11 +295,11 @@ export default async function OrderConfirmationPage({
                   <p className="text-sm font-bold text-neutral-900">{order.shippingCarrier || "Standard Courier"}</p>
                   <p className="mt-2 text-xs font-semibold uppercase text-neutral-500">Tracking Number</p>
                   <p className="text-sm font-mono text-neutral-900">{order.trackingNumber}</p>
-                  {order.trackingUrl && (
+                  {trackingHref && (
                     <a
-                      href={order.trackingUrl}
+                      href={trackingHref}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="mt-3 inline-block rounded-full bg-[#9a5d19] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#834e15]"
                     >
                       Track Shipment Online →
@@ -191,13 +309,16 @@ export default async function OrderConfirmationPage({
               ) : (
                 <div className="mt-4 flex items-center gap-3 rounded-xl bg-amber-50/70 border border-amber-200/60 p-3.5 text-xs text-amber-900">
                   <PackageCheck size={18} className="shrink-0 text-amber-700" />
-                  <span>Your order is confirmed and queued for studio inspection & framing. Tracking details will update here once dispatched.</span>
+                  <span>
+                    {order.paymentStatus === "paid"
+                      ? "Your order is confirmed and queued for studio inspection & framing. Tracking details will update here once dispatched."
+                      : "Tracking details will appear once payment is completed and the studio dispatches your order."}
+                  </span>
                 </div>
               )}
             </div>
           </div>
 
-          {/* Customer & Shipping Details Column */}
           <div className="space-y-6">
             <div className="rounded-3xl border border-black/8 bg-white p-6 shadow-sm print:border-none print:shadow-none">
               <h3 className="font-serif text-lg font-bold text-neutral-900 flex items-center gap-2 mb-4">

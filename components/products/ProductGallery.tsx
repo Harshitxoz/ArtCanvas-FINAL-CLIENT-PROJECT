@@ -1,6 +1,7 @@
 "use client";
 import Image from "next/image";
 import { useMemo, useState } from "react";
+import { optimizeImageUrl } from "@/lib/utils";
 import type { Product } from "@/types";
 
 interface GalleryImage {
@@ -20,8 +21,8 @@ export function ProductGallery({ product }: { product: Product }) {
     const list: GalleryImage[] = [];
     function push(src: string | undefined, label: string, fit: "cover" | "contain") {
       if (!src || typeof src !== "string" || !src.trim()) return;
-      const clean = src.trim();
-      if (seen.has(clean)) return;
+      const clean = optimizeImageUrl(src.trim(), 1200);
+      if (!clean || seen.has(clean)) return;
       seen.add(clean);
       list.push({ src: clean, label: `${title} — ${label}`, fit });
     }
@@ -32,14 +33,15 @@ export function ProductGallery({ product }: { product: Product }) {
     return list;
   }, [product]);
   const [active, setActive] = useState(0);
+  const [failedSrcs, setFailedSrcs] = useState<Record<string, boolean>>({});
   const safeActive = gallery.length ? Math.min(active, gallery.length - 1) : 0;
   const current = gallery[safeActive];
-  const fallback = "https://images.unsplash.com/photo-1500534623283-312aade485b7?auto=format&fit=crop&w=1200&q=85";
+  const fallback = "/images/hero.png";
 
   return (
     <div className="lg:sticky lg:top-24 lg:self-start">
       <div className="relative aspect-square overflow-hidden rounded-3xl bg-[#eee9e1] shadow-sm">
-        {current ? (
+        {current && !failedSrcs[current.src] ? (
           <Image
             key={current.src}
             src={current.src}
@@ -48,6 +50,7 @@ export function ProductGallery({ product }: { product: Product }) {
             priority
             sizes="(max-width: 1024px) 100vw, 50vw"
             className={current.fit === "contain" ? "object-contain" : "object-cover"}
+            onError={() => setFailedSrcs(prev => ({ ...prev, [current.src]: true }))}
           />
         ) : (
           <Image src={fallback} alt={product.title} fill priority sizes="(max-width: 1024px) 100vw, 50vw" className="object-cover" />

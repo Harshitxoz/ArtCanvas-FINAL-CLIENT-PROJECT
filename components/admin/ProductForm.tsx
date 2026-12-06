@@ -44,7 +44,9 @@ export function ProductForm({ product, categories }: { product?: Product; catego
   const [slug, setSlug] = useState(product?.slug || "");
   const [slugTouched, setSlugTouched] = useState(!!product?.slug);
   const [artType, setArtType] = useState<ArtType>(product?.artType || "hand-painted");
-  const [category, setCategory] = useState(product?.category || categories?.[0] || "nature");
+  const [category, setCategory] = useState(
+    product?.category ? slugify(product.category) : categories?.[0] || "nature"
+  );
   const [artist, setArtist] = useState(product?.artist || "");
   const [description, setDescription] = useState(product?.description || "");
   const [medium, setMedium] = useState(product?.medium || "");
@@ -135,10 +137,9 @@ export function ProductForm({ product, categories }: { product?: Product; catego
       }).filter(img => Boolean(img.url));
 
       const payload = {
-        title: title.trim(), slug: slug.trim(), artType, category, artist: artist.trim(),
+        title: title.trim(), slug: slug.trim(), artType, category: slugify(category), artist: artist.trim(),
         description: description.trim(), medium: medium.trim(), canvasMaterial: canvasMaterial.trim(), orientation,
-        images: cleanImages.map(img => img.url),
-        imageAssets: cleanImages,
+        images: cleanImages,
         roomPreview, closeUp, authenticityImage, sizes: parsedSizes,
         sku: sku.trim(), weight: weight ? Number(weight) : 0, deliveryTime: deliveryTime.trim(),
         frameAvailable, framedPrice: framedPrice ? Number(framedPrice) : 0, unframedPrice: unframedPrice ? Number(unframedPrice) : 0,

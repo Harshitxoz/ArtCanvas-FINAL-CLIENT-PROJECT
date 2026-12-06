@@ -1,2 +1,39 @@
-import {NextResponse} from "next/server";import {getDb} from "@/lib/db";
-export async function POST(req:Request){try{const {code,subtotal}=await req.json();const clean=String(code||"").trim().toUpperCase();const amount=Number(subtotal)||0;if(clean.length<3||amount<=0)return NextResponse.json({error:"Enter a valid coupon and cart subtotal"},{status:400});const db=await getDb();const c=await db.collection("coupons").findOne({code:clean,active:true});if(!c)return NextResponse.json({error:"Coupon not found or inactive"},{status:404});if(c.expiresAt&&new Date(c.expiresAt)<=new Date())return NextResponse.json({error:"This coupon has expired"},{status:400});if(c.usageLimit&&Number(c.usedCount||0)>=Number(c.usageLimit))return NextResponse.json({error:"This coupon has reached its usage limit"},{status:400});const discount=c.type==="percentage"?Math.min(amount,amount*Number(c.value)/100):Math.min(amount,Number(c.value));return NextResponse.json({ok:true,code:clean,discount,total:amount-discount})}catch{return NextResponse.json({error:"Could not validate coupon"},{status:500})}}
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { evaluateCoupon } from "@/lib/coupons";
+import { rateLimit } from "@/lib/rate-limit";
+import { parseJsonBody } from "@/lib/utils";
+import { getSession } from "@/lib/auth";
+
+export async function POST(req: Request) {
+  const limited = rateLimit(req, "coupon_validate", 30, 5 * 60 * 1000);
+  if (limited) return limited;
+
+  const parsedBody = await parseJsonBody<{ code?: unknown; subtotal?: unknown; email?: unknown }>(req);
+  if (!parsedBody.ok) {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  try {
+    const { code, subtotal, email } = parsedBody.data || {};
+    const clean = String(code || "");
+    const amount = Number(subtotal) || 0;
+    const session = await getSession();
+    const customerEmail = typeof email === "string" && email.trim() ? email.trim() : session?.email;
+
+    const db = await getDb();
+    const res = await evaluateCoupon(db, clean, amount, customerEmail);
+    if (!res.ok) {
+      return NextResponse.json({ error: res.message }, { status: res.httpStatus });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      code: res.code,
+      discount: res.discount,
+      total: res.total,
+    });
+  } catch {
+    return NextResponse.json({ error: "Could not validate coupon" }, { status: 500 });
+  }
+}

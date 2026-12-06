@@ -12,7 +12,7 @@ export async function StatusPageBase({ filter, title, subtitle }: { filter: Prod
   try {
     const [p, c] = await Promise.all([getAllProductsAdmin(), getCategories()]);
     products = p;
-    categories = c.map((cat: { name?: string; slug?: string }) => cat.name || cat.slug || "").filter(Boolean);
+    categories = c.map((cat: { slug?: string; name?: string }) => cat.slug || cat.name || "").filter(Boolean);
   } catch {}
   return (
     <AdminShell>

@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 export function ConfirmDialog({
@@ -14,6 +14,25 @@ export function ConfirmDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const triggerWrapRef = useRef<HTMLSpanElement | null>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true;
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape" && !busy) {
+          setOpen(false);
+        }
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      const btn = triggerWrapRef.current?.querySelector<HTMLElement>("button, a, [tabindex]");
+      btn?.focus();
+    }
+  }, [open, busy]);
 
   async function confirm() {
     setBusy(true);
@@ -27,7 +46,7 @@ export function ConfirmDialog({
 
   return (
     <>
-      <span onClick={() => setOpen(true)} className="inline-flex">{trigger}</span>
+      <span ref={triggerWrapRef} onClick={() => setOpen(true)} className="inline-flex">{trigger}</span>
       {open && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label={title} onClick={() => !busy && setOpen(false)}>
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl" onClick={e => e.stopPropagation()}>

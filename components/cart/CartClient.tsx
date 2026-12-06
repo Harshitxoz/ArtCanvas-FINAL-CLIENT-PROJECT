@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Trash2, ArrowRight } from "lucide-react";
@@ -16,12 +17,27 @@ export function CartClient({
   freeShippingThreshold = 999,
   shippingFee = 99,
 }: CartClientProps) {
-  const { items, removeItem, updateQuantity } = useCartStore();
+  const { items, hasHydrated, removeItem, updateQuantity } = useCartStore();
+  const [ready, setReady] = useState(hasHydrated);
+
+  useEffect(() => {
+    setReady(hasHydrated || useCartStore.persist.hasHydrated());
+  }, [hasHydrated]);
 
   const subtotal = items.reduce((acc, item) => acc + item.price * item.quantity, 0);
   const isFreeShipping = subtotal >= freeShippingThreshold || subtotal === 0;
   const shipping = isFreeShipping ? 0 : shippingFee;
   const total = subtotal + shipping;
+
+  if (!ready) {
+    return (
+      <section className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 sm:py-12 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-10 lg:px-8" aria-busy="true">
+        <h1 className="sr-only">Your Cart</h1>
+        <div className="min-h-[300px] animate-pulse rounded-3xl bg-white border border-black/8" />
+        <div className="h-[280px] animate-pulse rounded-3xl bg-[#f1ece5]" />
+      </section>
+    );
+  }
 
   if (!items.length) {
     return (
@@ -47,7 +63,7 @@ export function CartClient({
       {/* Items List */}
       <div>
         <h1 className="font-serif text-3xl font-bold sm:text-4xl text-neutral-900">Your Cart</h1>
-        <p className="mt-1 text-sm text-black/55">{items.length} unique artwork item{items.length > 1 ? "s" : ""}</p>
+        <p className="mt-1 text-sm text-black/65">{items.length} unique artwork item{items.length > 1 ? "s" : ""}</p>
 
         <div className="mt-8 grid gap-4">
           {items.map((item) => {
@@ -75,7 +91,7 @@ export function CartClient({
                     >
                       {item.title}
                     </Link>
-                    <p className="mt-0.5 text-xs sm:text-sm text-black/55">
+                    <p className="mt-0.5 text-xs sm:text-sm text-black/65">
                       Size: {item.size} {item.frame === "framed" ? " · Museum Framed" : " · Unframed Canvas"}
                     </p>
                     <p className="mt-1 font-semibold text-neutral-900">{formatINR(item.price)}</p>
@@ -104,7 +120,7 @@ export function CartClient({
 
                     <button
                       type="button"
-                      className="shrink-0 rounded-full p-2 text-black/45 transition hover:bg-red-50 hover:text-red-600"
+                      className="shrink-0 rounded-full p-2 text-black/65 transition hover:bg-red-50 hover:text-red-600"
                       onClick={() => removeItem(item.productId, item.size, item.frame)}
                       aria-label={`Remove ${item.title} from cart`}
                     >
@@ -146,7 +162,7 @@ export function CartClient({
           </Button>
         </Link>
 
-        <p className="mt-3 text-center text-xs text-black/55">
+        <p className="mt-3 text-center text-xs text-black/65">
           {isFreeShipping
             ? "✨ Your order qualifies for free insured delivery across India."
             : `Add ${formatINR(freeShippingThreshold - subtotal)} more for free delivery.`}

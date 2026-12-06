@@ -1,20 +1,29 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { getTransporter } from "@/lib/email";
+import { sendEmail } from "@/lib/email";
+import { rateLimit } from "@/lib/rate-limit";
+import { escapeHtml, parseJsonBody } from "@/lib/utils";
 
 const contactSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(100),
-  email: z.string().trim().email("Invalid email address"),
+  email: z.string().trim().email("Invalid email address").max(160),
   phone: z.string().trim().max(20).optional().or(z.literal("")),
   subject: z.string().trim().min(2).max(150),
   message: z.string().trim().min(10, "Message must be at least 10 characters").max(3000),
 });
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "contact", 5, 10 * 60 * 1000);
+  if (limited) return limited;
+
+  const parsedBody = await parseJsonBody(req);
+  if (!parsedBody.ok) {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
   try {
-    const json = await req.json();
-    const result = contactSchema.safeParse(json);
+    const result = contactSchema.safeParse(parsedBody.data);
 
     if (!result.success) {
       return NextResponse.json(
@@ -29,7 +38,7 @@ export async function POST(req: Request) {
 
     const doc = {
       name,
-      email,
+      email: email.toLowerCase(),
       phone: phone || null,
       subject,
       message,
@@ -40,32 +49,35 @@ export async function POST(req: Request) {
 
     const insertResult = await db.collection("inquiries").insertOne(doc);
 
-    // If an SMTP transporter is configured, send an alert to store admin
+    // Notify store admin via universal email sender (Resend or SMTP) with escaped HTML
     try {
-      const transporter = getTransporter();
       const adminEmail = process.env.ADMIN_EMAIL || process.env.STORE_EMAIL;
-      const storeEmail = process.env.STORE_EMAIL || "orders@artcanvas.com";
+      if (adminEmail) {
+        const safeName = escapeHtml(name);
+        const safeEmail = escapeHtml(email);
+        const safePhone = escapeHtml(phone);
+        const safeSubject = escapeHtml(subject);
+        const safeMessage = escapeHtml(message);
 
-      if (transporter && adminEmail) {
-        await transporter.sendMail({
-          from: storeEmail,
+        await sendEmail({
           to: adminEmail,
           replyTo: email,
           subject: `[New Inquiry] ${subject} — ${name}`,
           html: `
             <div style="font-family: sans-serif; line-height: 1.6; color: #222;">
               <h2>New Studio Inquiry</h2>
-              <p><strong>From:</strong> ${name} &lt;${email}&gt;</p>
-              ${phone ? `<p><strong>Phone:</strong> ${phone}</p>` : ""}
-              <p><strong>Subject:</strong> ${subject}</p>
+              <p><strong>From:</strong> ${safeName} &lt;${safeEmail}&gt;</p>
+              ${phone ? `<p><strong>Phone:</strong> ${safePhone}</p>` : ""}
+              <p><strong>Subject:</strong> ${safeSubject}</p>
               <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;" />
-              <p style="white-space: pre-wrap;">${message}</p>
+              <p style="white-space: pre-wrap;">${safeMessage}</p>
             </div>
           `,
+          text: `New Studio Inquiry\nFrom: ${name} <${email}>\n${phone ? `Phone: ${phone}\n` : ""}Subject: ${subject}\n\n${message}`,
         });
       }
     } catch (emailErr) {
-      console.error("[CONTACT_EMAIL_NOTIFICATION_ERROR]", emailErr);
+      console.error("[CONTACT_EMAIL_NOTIFICATION_ERROR]", emailErr instanceof Error ? emailErr.message : emailErr);
     }
 
     return NextResponse.json(
@@ -73,7 +85,7 @@ export async function POST(req: Request) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("[CONTACT_INQUIRY_ERROR]", error);
+    console.error("[CONTACT_INQUIRY_ERROR]", error instanceof Error ? error.message : error);
     return NextResponse.json(
       { error: "Failed to submit inquiry. Please try again later." },
       { status: 500 }

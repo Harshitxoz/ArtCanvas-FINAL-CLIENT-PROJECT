@@ -11,7 +11,7 @@ export default async function NewProduct() {
   let categories: string[] = [];
   try {
     const cats = await getCategories();
-    categories = cats.map((c: { name?: string; slug?: string }) => c.name || c.slug || "").filter(Boolean);
+    categories = cats.map((c: { slug?: string; name?: string }) => c.slug || c.name || "").filter(Boolean);
   } catch {}
   return (
     <AdminShell>

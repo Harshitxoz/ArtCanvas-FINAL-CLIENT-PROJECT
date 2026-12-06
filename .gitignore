@@ -16,3 +16,9 @@ next-env.d.ts
 public/__audit*
 public/__overflow*
 public/audit-*
+
+# Playwright generated files
+test-results/
+playwright-report/
+
+playwright-report/

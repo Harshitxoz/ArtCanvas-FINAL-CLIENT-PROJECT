@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { ObjectId } from "mongodb";
 import { getDb } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
+import { reviewActionSchema } from "@/lib/validations";
+import { parseJsonBody } from "@/lib/utils";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -16,8 +18,15 @@ export async function PATCH(req: Request, { params }: RouteParams) {
       return NextResponse.json({ error: "Invalid review ID" }, { status: 400 });
     }
 
-    const body = await req.json();
-    const approved = Boolean(body.approved);
+    const parsedBody = await parseJsonBody(req);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+    }
+    const parsed = reviewActionSchema.safeParse(parsedBody.data);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid review action payload" }, { status: 400 });
+    }
+    const approved = parsed.data.approved;
 
     const db = await getDb();
     const result = await db.collection("reviews").updateOne(

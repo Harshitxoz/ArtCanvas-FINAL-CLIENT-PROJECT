@@ -2,4 +2,53 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { createSession, hashPassword } from "@/lib/auth";
 import { registerSchema } from "@/lib/validations";
-export async function POST(req:Request){try{const parsed=registerSchema.safeParse(await req.json());if(!parsed.success)return NextResponse.json({error:"Invalid registration data."},{status:400});const {name,email,password}=parsed.data;const db=await getDb();const exists=await db.collection("users").findOne({email:email.toLowerCase()});if(exists)return NextResponse.json({error:"Email already registered."},{status:409});const now=new Date();const result=await db.collection("users").insertOne({name,email:email.toLowerCase(),passwordHash:await hashPassword(password),role:"customer",createdAt:now,updatedAt:now});await createSession({id:String(result.insertedId),name,email:email.toLowerCase(),role:"customer"});return NextResponse.json({ok:true,user:{id:String(result.insertedId),name,email:email.toLowerCase(),role:"customer"}})}catch(e){return NextResponse.json({error:e instanceof Error?e.message:"Registration failed."},{status:500})}}
+import { rateLimit } from "@/lib/rate-limit";
+import { parseJsonBody } from "@/lib/utils";
+
+export async function POST(req: Request) {
+  const limited = rateLimit(req, "auth_register", 8, 15 * 60 * 1000);
+  if (limited) return limited;
+
+  const parsedBody = await parseJsonBody(req);
+  if (!parsedBody.ok) {
+    return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+  }
+
+  try {
+    const parsed = registerSchema.safeParse(parsedBody.data);
+    if (!parsed.success) {
+      const msg = parsed.error.issues[0]?.message || "Invalid registration data.";
+      return NextResponse.json({ error: msg }, { status: 400 });
+    }
+
+    const { name, password } = parsed.data;
+    const email = parsed.data.email.trim().toLowerCase();
+    const db = await getDb();
+    const exists = await db.collection("users").findOne({ email });
+    if (exists) {
+      return NextResponse.json({ error: "Email already registered." }, { status: 409 });
+    }
+
+    const now = new Date();
+    const result = await db.collection("users").insertOne({
+      name: name.trim(),
+      email,
+      passwordHash: await hashPassword(password),
+      role: "customer",
+      emailVerified: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const user = { id: String(result.insertedId), name: name.trim(), email, role: "customer" as const };
+    await createSession(user);
+    return NextResponse.json({ ok: true, user });
+  } catch (e: unknown) {
+    // Handle unique index race condition cleanly if duplicate key error (11000)
+    if (e && typeof e === "object" && "code" in e && (e as { code?: number }).code === 11000) {
+      return NextResponse.json({ error: "Email already registered." }, { status: 409 });
+    }
+    console.error("[AUTH_REGISTER_ERROR]", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "Registration failed. Please try again." }, { status: 500 });
+  }
+}

@@ -7,9 +7,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const categories = await getCategories();
   const cat = categories.find((c) => c.slug === slug);
-  if (!cat) return { title: "Category not found | ArtCanvas" };
+  if (!cat) return { title: "Category not found" };
   return {
-    title: `${cat.name} Art — Curated Canvas & Artwork | ArtCanvas`,
+    title: `${cat.name} Art — Curated Canvas & Artwork`,
     description: cat.description || `Browse curated ${cat.name} artworks on ArtCanvas.`,
   };
 }
@@ -39,6 +39,8 @@ export default async function CategoryPage({
     sort: typeof sp.sort === "string" ? sp.sort : "featured",
   });
 
+  const categoryList = categories.map((c) => ({ slug: c.slug, name: c.name }));
+
   return (
     <Suspense fallback={null}>
       <ShopClient
@@ -48,6 +50,7 @@ export default async function CategoryPage({
         intro={cat.description || `Browse our exclusive collection of ${cat.name.toLowerCase()} artworks.`}
         basePath={`/categories/${slug}`}
         lockedCategory={slug}
+        categories={categoryList}
       />
     </Suspense>
   );

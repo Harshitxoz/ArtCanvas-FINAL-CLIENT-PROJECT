@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
+import { invalidateCategoriesCache } from "@/lib/queries";
+import { parseJsonBody } from "@/lib/utils";
 
 const categoryUpdateSchema = z.object({
   name: z.string().min(2).max(80),
@@ -25,8 +28,9 @@ export async function PATCH(req: Request, { params }: RouteParams) {
       return NextResponse.json({ error: "Invalid category ID" }, { status: 400 });
     }
 
-    const body = await req.json();
-    const parsed = categoryUpdateSchema.safeParse(body);
+    const parsedBody = await parseJsonBody(req);
+    if (!parsedBody.ok) return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+    const parsed = categoryUpdateSchema.safeParse(parsedBody.data);
 
     if (!parsed.success) {
       return NextResponse.json(
@@ -45,6 +49,10 @@ export async function PATCH(req: Request, { params }: RouteParams) {
       return NextResponse.json({ error: "Category not found" }, { status: 404 });
     }
 
+    invalidateCategoriesCache();
+    revalidatePath("/");
+    revalidatePath("/categories");
+    revalidatePath("/shop");
     return NextResponse.json({ ok: true });
   } catch (error) {
     const isUnauthorized = error instanceof Error && error.message === "UNAUTHORIZED";
@@ -88,6 +96,10 @@ export async function DELETE(_req: Request, { params }: RouteParams) {
 
     await db.collection("categories").deleteOne({ _id: new ObjectId(id) });
 
+    invalidateCategoriesCache();
+    revalidatePath("/");
+    revalidatePath("/categories");
+    revalidatePath("/shop");
     return NextResponse.json({ ok: true });
   } catch (error) {
     const isUnauthorized = error instanceof Error && error.message === "UNAUTHORIZED";

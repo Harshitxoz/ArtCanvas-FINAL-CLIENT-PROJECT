@@ -73,10 +73,7 @@ async function run() {
 
     console.log("✅ Admin user successfully bootstrapped!");
     console.log(`Matched: ${result.matchedCount}, Upserted: ${result.upsertedCount}`);
-    console.log("");
-    console.log("Credentials:");
-    console.log(`Email:    ${adminEmail}`);
-    console.log(`Password: ${adminPassword}`);
+    console.log(`Email: ${adminEmail}`);
     console.log("--------------------------------------------------");
     console.log("👉 You can now log in at /login and access /admin");
   } catch (error) {
