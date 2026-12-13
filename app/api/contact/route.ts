@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { captureException, logEvent } from "@/lib/monitoring";
 import { rateLimit } from "@/lib/rate-limit";
 import { escapeHtml, parseJsonBody } from "@/lib/utils";
 
@@ -59,7 +60,7 @@ export async function POST(req: Request) {
         const safeSubject = escapeHtml(subject);
         const safeMessage = escapeHtml(message);
 
-        await sendEmail({
+        const emailRes = await sendEmail({
           to: adminEmail,
           replyTo: email,
           subject: `[New Inquiry] ${subject} — ${name}`,
@@ -75,9 +76,18 @@ export async function POST(req: Request) {
           `,
           text: `New Studio Inquiry\nFrom: ${name} <${email}>\n${phone ? `Phone: ${phone}\n` : ""}Subject: ${subject}\n\n${message}`,
         });
+        if (!emailRes.ok) {
+          logEvent("error", "contact_email_notification_failed", {
+            inquiryId: String(insertResult.insertedId),
+            provider: emailRes.provider,
+            error: emailRes.error || "Email dispatch failed",
+          });
+        }
       }
     } catch (emailErr) {
-      console.error("[CONTACT_EMAIL_NOTIFICATION_ERROR]", emailErr instanceof Error ? emailErr.message : emailErr);
+      captureException("contact_email_notification_error", emailErr, {
+        inquiryId: String(insertResult.insertedId),
+      });
     }
 
     return NextResponse.json(
@@ -85,7 +95,7 @@ export async function POST(req: Request) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("[CONTACT_INQUIRY_ERROR]", error instanceof Error ? error.message : error);
+    captureException("contact_inquiry_error", error);
     return NextResponse.json(
       { error: "Failed to submit inquiry. Please try again later." },
       { status: 500 }

@@ -65,7 +65,7 @@ export function DeliveryEstimator() {
 
       {!checkedPincode ? (
         <form onSubmit={handleCheck} className="mt-3">
-          <p className="text-neutral-500 text-xs mb-2">
+          <p className="text-neutral-600 text-xs mb-2">
             Enter your delivery PIN code to check studio dispatch timeline.
           </p>
           <div className="flex gap-2">

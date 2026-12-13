@@ -40,7 +40,7 @@ export function Navbar({ announcement, freeShippingThreshold, storeName, tagline
             </button>
             <Link href="/wishlist" className="p-1" aria-label="Wishlist"><Heart size={20}/></Link>
             <Link href="/account" className="p-1" aria-label="Account"><UserRound size={20}/></Link>
-            <Link href="/cart" className="relative p-1" aria-label="Cart"><ShoppingBag size={21}/>{count > 0 && <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[#9a5d19] px-1 text-[10px] font-bold text-white">{count}</span>}</Link>
+            <Link href="/cart" className="relative p-1"><ShoppingBag size={21} aria-hidden="true"/><span className="sr-only">Cart{count > 0 ? " " : ""}</span>{count > 0 && <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[#9a5d19] px-1 text-[10px] font-bold text-white">{count}</span>}</Link>
           </div>
         </div>
         {searchOpen && <form action="/search" className="border-t border-black/5 px-3 py-3 sm:px-6 lg:px-8 xl:hidden">

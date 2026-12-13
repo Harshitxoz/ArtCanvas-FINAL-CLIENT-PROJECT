@@ -54,10 +54,16 @@ vi.mock("@/lib/settings", async () => {
   };
 });
 
-const mockSendEmail = vi.fn(async (_payload: { html?: string; to?: string | string[] }) => {
-  void _payload;
-  return { ok: true, provider: "mock" };
-});
+const mockSendEmail = vi.fn(
+  async (_payload: { html?: string; to?: string | string[] }): Promise<{
+    ok: boolean;
+    provider: string;
+    error?: string;
+  }> => {
+    void _payload;
+    return { ok: true, provider: "mock" };
+  }
+);
 const mockSendOrderNotification = vi.fn(async (_payload: unknown) => {
   void _payload;
   return { ok: true };
@@ -75,6 +81,7 @@ vi.mock("@/lib/cloudinary", () => ({
 }));
 
 import { POST as createOrderPOST } from "@/app/api/orders/route";
+import { POST as forgotPasswordPOST } from "@/app/api/auth/forgot-password/route";
 import { POST as createPaymentOrderPOST } from "@/app/api/payment/create-order/route";
 import { POST as verifyPaymentPOST } from "@/app/api/payment/verify/route";
 import { GET as orderGET, PATCH as orderPATCH, POST as orderPOST } from "@/app/api/orders/[id]/route";
@@ -511,5 +518,99 @@ describe("API Route Security & Regression Tests (Mocked DB & Gateway)", () => {
       })
     );
     expect(res.status).toBe(400);
+  });
+
+  it("POST /api/orders and POST /api/payment/verify enforce rate limits with 429 and Retry-After", async () => {
+    const orderIp = "203.0.113.71";
+    let order429: Response | null = null;
+    for (let i = 0; i < 16; i++) {
+      const r = await createOrderPOST(
+        new Request("http://localhost:3000/api/orders", {
+          method: "POST",
+          headers: { "x-forwarded-for": orderIp, "Content-Type": "application/json" },
+          body: "{bad_json",
+        })
+      );
+      if (r.status === 429) {
+        order429 = r;
+        break;
+      }
+    }
+    expect(order429?.status).toBe(429);
+    expect(order429?.headers.get("retry-after")).toBeTruthy();
+
+    const verifyIp = "203.0.113.72";
+    let verify429: Response | null = null;
+    for (let i = 0; i < 21; i++) {
+      const r = await verifyPaymentPOST(
+        new Request("http://localhost:3000/api/payment/verify", {
+          method: "POST",
+          headers: { "x-forwarded-for": verifyIp, "Content-Type": "application/json" },
+          body: "{bad_json",
+        })
+      );
+      if (r.status === 429) {
+        verify429 = r;
+        break;
+      }
+    }
+    expect(verify429?.status).toBe(429);
+    expect(verify429?.headers.get("retry-after")).toBeTruthy();
+  });
+
+  it("forgot-password and contact routes log provider errors cleanly via monitoring without exposing customer email", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockSendEmail.mockResolvedValueOnce({
+      ok: false,
+      provider: "resend",
+      error: "Domain verification required",
+    });
+
+    mockDb.collection.mockImplementation((name: string) => {
+      if (name === "users") {
+        return {
+          findOne: async () => ({ _id: new ObjectId(), name: "Alice", email: "alice-secret@example.com" }),
+          updateOne: vi.fn(async () => ({ modifiedCount: 1 })),
+        };
+      }
+      return { insertOne: vi.fn(async () => ({ insertedId: new ObjectId() })) };
+    });
+
+    const fpRes = await forgotPasswordPOST(
+      new Request("http://localhost:3000/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "x-forwarded-for": "203.0.113.73", "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "alice-secret@example.com" }),
+      })
+    );
+    expect(fpRes.status).toBe(200);
+    expect(errSpy).toHaveBeenCalled();
+    const fpLogLine = String(errSpy.mock.calls.at(-1)?.[0] || "");
+    expect(fpLogLine).toContain("forgot_password_email_failed");
+    expect(fpLogLine).not.toContain("alice-secret@example.com");
+
+    mockSendEmail.mockResolvedValueOnce({
+      ok: false,
+      provider: "resend",
+      error: "Sandbox restriction",
+    });
+    mockGetSettings.mockResolvedValue({ email: "owner@artcanvas.example" });
+    const ctRes = await contactPOST(
+      new Request("http://localhost:3000/api/contact", {
+        method: "POST",
+        headers: { "x-forwarded-for": "203.0.113.74", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Bob Buyer",
+          email: "bob-private@example.com",
+          subject: "Order query",
+          message: "Checking inquiry logging without PII exposure.",
+        }),
+      })
+    );
+    expect(ctRes.status).toBe(201);
+    const ctLogLine = String(errSpy.mock.calls.at(-1)?.[0] || "");
+    expect(ctLogLine).toContain("contact_email_notification_failed");
+    expect(ctLogLine).not.toContain("bob-private@example.com");
+    errSpy.mockRestore();
   });
 });

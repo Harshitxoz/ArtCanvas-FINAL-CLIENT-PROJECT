@@ -194,7 +194,15 @@ export async function sendEmail(payload: SendEmailPayload): Promise<SendEmailRes
 
       if (!res.ok) {
         resendError = String(data?.message || data?.error || `Resend HTTP error ${res.status}`);
-        logEvent("error", "email_dispatch_fail", { provider: "resend", error: resendError });
+        const redactedResendError = resendError.replace(
+          /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
+          "[REDACTED_EMAIL]"
+        );
+        logEvent("error", "email_dispatch_fail", {
+          provider: "resend",
+          status: res.status,
+          error: redactedResendError,
+        });
         if (!transporter) {
           return { ok: false, provider: "resend", error: resendError };
         }
@@ -866,7 +874,7 @@ export async function sendAndRecordOrderNotification(
           resolvedEmail = String(userDoc.email).trim().toLowerCase();
         }
       } catch (userErr) {
-        console.error("[USER_RESOLVE_WARN]", userErr);
+        captureException("email_user_resolve_error", userErr, { orderId: String(orderDoc._id) });
       }
     }
     if (!resolvedEmail && orderDoc.userEmail) {
@@ -895,7 +903,10 @@ export async function sendAndRecordOrderNotification(
     );
 
     if (alreadyDispatched && !options.forceResend) {
-      console.log(`[NOTIFICATION_IDEMPOTENT] Duplicate skipped: ${idempotencyKey} for ${resolvedEmail}`);
+      logEvent("info", "notification_duplicate_skipped", {
+        idempotencyKey,
+        orderId: String(orderDoc._id),
+      });
       return { ok: true, alreadySent: true, messageId: "already-sent" };
     }
 
@@ -978,7 +989,10 @@ export async function sendAndRecordOrderNotification(
     };
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : "Unexpected notification error";
-    console.error("[NOTIFICATION_DISPATCH_EXCEPTION]", errorMsg);
+    captureException("notification_dispatch_exception", err, {
+      orderId: options.orderId,
+      type: options.type,
+    });
     return { ok: false, alreadySent: false, error: errorMsg };
   }
 }

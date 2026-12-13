@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { forgotPasswordSchema } from "@/lib/validations";
 import { rateLimit } from "@/lib/rate-limit";
 import { sendEmail } from "@/lib/email";
+import { captureException, logEvent } from "@/lib/monitoring";
 import { escapeHtml, parseJsonBody } from "@/lib/utils";
 
 const GENERIC_MESSAGE =
@@ -52,7 +53,7 @@ export async function POST(req: Request) {
       const safeName = escapeHtml(String(user.name || "there"));
       const safeUrl = escapeHtml(resetUrl);
 
-      await sendEmail({
+      const emailRes = await sendEmail({
         to: email,
         subject: "Reset your ArtCanvas password",
         html: `
@@ -68,11 +69,18 @@ export async function POST(req: Request) {
         `,
         text: `Hi ${String(user.name || "there")},\n\nReset your ArtCanvas password using this link (valid for 1 hour):\n${resetUrl}\n\nIf you did not request this, ignore this email.`,
       });
+      if (!emailRes.ok) {
+        logEvent("error", "forgot_password_email_failed", {
+          userId: String(user._id),
+          provider: emailRes.provider,
+          error: emailRes.error || "Email dispatch failed",
+        });
+      }
     }
 
     return NextResponse.json({ ok: true, message: GENERIC_MESSAGE });
   } catch (e) {
-    console.error("[AUTH_FORGOT_PASSWORD_ERROR]", e instanceof Error ? e.message : e);
+    captureException("auth_forgot_password_error", e);
     return NextResponse.json({ error: "Unable to process password reset request." }, { status: 500 });
   }
 }

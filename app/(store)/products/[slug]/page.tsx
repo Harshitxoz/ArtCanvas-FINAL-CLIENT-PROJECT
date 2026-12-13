@@ -8,7 +8,7 @@ import { RelatedProducts } from "@/components/products/RelatedProducts";
 import { ReviewsSection } from "@/components/reviews/ReviewsSection";
 import { notFound } from "next/navigation";
 
-export async function generateMetadata({params}:{params:Promise<{slug:string}>}){const {slug}=await params;const p=await getProductBySlug(slug);return p?{title:p.title,description:p.description,openGraph:{images:p.images}}:{title:"Artwork"}}
+export async function generateMetadata({params}:{params:Promise<{slug:string}>}){const {slug}=await params;const p=await getProductBySlug(slug);return p?{title:p.title,description:p.description,openGraph:{images:p.images}}:{title:"Artwork not found"}}
 
 async function ratingSummary(productId: string): Promise<{ rating: number; count: number }> {
   try {

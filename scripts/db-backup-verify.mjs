@@ -41,6 +41,7 @@ function verifyBackupData(parsed) {
     "inquiries",
     "customOrders",
     "settings",
+    "webhookEvents",
   ];
   const cols = parsed?.collections || {};
   const missingCollections = required.filter((k) => !Array.isArray(cols[k]));
@@ -91,6 +92,14 @@ function verifyBackupData(parsed) {
     if (typeof o.total !== "number" || o.total < 0) invalidOrderTotals++;
   }
 
+  const webhookEventIds = new Set();
+  let duplicateWebhookEvents = 0;
+  for (const evt of cols.webhookEvents || []) {
+    const eid = String(evt.eventId || "").trim();
+    if (!eid || webhookEventIds.has(eid)) duplicateWebhookEvents++;
+    webhookEventIds.add(eid);
+  }
+
   const clean =
     missingCollections.length === 0 &&
     duplicateEmails === 0 &&
@@ -100,7 +109,8 @@ function verifyBackupData(parsed) {
     negativeStock === 0 &&
     orphanCategories === 0 &&
     duplicateCoupons === 0 &&
-    invalidOrderTotals === 0;
+    invalidOrderTotals === 0 &&
+    duplicateWebhookEvents === 0;
 
   return {
     clean,
@@ -116,6 +126,7 @@ function verifyBackupData(parsed) {
       orphanCategories,
       duplicateCoupons,
       invalidOrderTotals,
+      duplicateWebhookEvents,
     },
   };
 }

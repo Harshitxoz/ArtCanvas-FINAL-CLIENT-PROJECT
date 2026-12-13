@@ -328,4 +328,37 @@ describe("Razorpay Webhook Signature, Idempotency & Edge Cases (REL-01)", () => 
     const res = await webhookPOST(makeWebhookReq(body, { eventId: "evt_tx_err" }));
     expect(res.status).toBe(500);
   });
+
+  it("14. Fails closed when completion events omit amount or lack captured/paid status", async () => {
+    const orderId = new ObjectId();
+    mockDb.collection.mockImplementation((name: string) => {
+      if (name === "webhookEvents") return { findOne: async () => null };
+      if (name === "orders") {
+        return {
+          findOne: async () => ({
+            _id: orderId,
+            razorpayOrderId: "order_rzp_strict",
+            total: 2500,
+            expectedAmountPaise: 250000,
+            paymentStatus: "pending",
+          }),
+        };
+      }
+      return {};
+    });
+
+    // Missing payment amount -> 400
+    const noAmt = JSON.stringify({
+      event: "payment.captured",
+      payload: { payment: { entity: { id: "pay_no_amt", order_id: "order_rzp_strict", currency: "INR", status: "captured" } } },
+    });
+    expect((await webhookPOST(makeWebhookReq(noAmt, { eventId: "evt_no_amt" }))).status).toBe(400);
+
+    // order.paid with non-paid order status -> 400
+    const notPaid = JSON.stringify({
+      event: "order.paid",
+      payload: { order: { entity: { id: "order_rzp_strict", amount: 250000, currency: "INR", status: "attempted" } } },
+    });
+    expect((await webhookPOST(makeWebhookReq(notPaid, { eventId: "evt_not_paid" }))).status).toBe(400);
+  });
 });

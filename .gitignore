@@ -21,4 +21,5 @@ public/audit-*
 test-results/
 playwright-report/
 
-playwright-report/
+# Temporary database backups
+.tmp-db-backups/

@@ -76,18 +76,29 @@ async function main() {
     await client.connect();
     const db = client.db(dbName);
 
-    const [users, categories, coupons, products, orders, reviews, inquiries, customOrders, settings] =
-      await Promise.all([
-        db.collection("users").find({}).toArray(),
-        db.collection("categories").find({}).toArray(),
-        db.collection("coupons").find({}).toArray(),
-        db.collection("products").find({}).toArray(),
-        db.collection("orders").find({}).toArray(),
-        db.collection("reviews").find({}).toArray(),
-        db.collection("inquiries").find({}).toArray(),
-        db.collection("customOrders").find({}).toArray(),
-        db.collection("settings").find({}).toArray(),
-      ]);
+    const [
+      users,
+      categories,
+      coupons,
+      products,
+      orders,
+      reviews,
+      inquiries,
+      customOrders,
+      settings,
+      webhookEvents,
+    ] = await Promise.all([
+      db.collection("users").find({}).toArray(),
+      db.collection("categories").find({}).toArray(),
+      db.collection("coupons").find({}).toArray(),
+      db.collection("products").find({}).toArray(),
+      db.collection("orders").find({}).toArray(),
+      db.collection("reviews").find({}).toArray(),
+      db.collection("inquiries").find({}).toArray(),
+      db.collection("customOrders").find({}).toArray(),
+      db.collection("settings").find({}).toArray(),
+      db.collection("webhookEvents").find({}).toArray(),
+    ]);
 
     // 1. Check duplicates (case-insensitive for users.email & coupons.code)
     const emailCounts = new Map();
@@ -191,6 +202,7 @@ async function main() {
         inquiries: inquiries.length,
         customOrders: customOrders.length,
         settings: settings.length,
+        webhookEvents: webhookEvents.length,
       },
       duplicates: {
         usersEmailCount: duplicateUserEmails.length,
@@ -242,6 +254,7 @@ async function main() {
             inquiries,
             customOrders,
             settings,
+            webhookEvents,
           },
         },
         null,

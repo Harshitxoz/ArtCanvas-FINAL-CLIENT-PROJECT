@@ -46,22 +46,29 @@ test.describe("ArtCanvas Storefront E2E, Security, Performance & Accessibility",
   });
 
   test("shop search and filter URL avoids query double-encoding (BUG-01)", async ({ page }) => {
-    await page.goto("/shop");
+    await page.goto("/shop?sort=price-low");
     const searchInput = page.locator("main").getByRole("searchbox", { name: /search artwork/i });
     await expect(searchInput).toBeVisible();
 
     await searchInput.fill("sunset");
-    await page.waitForTimeout(450);
+    await expect(page).toHaveURL(/[?&]q=sunset(?:&|$)/);
 
     const currentUrl = new URL(page.url());
     expect(currentUrl.searchParams.get("q")).toBe("sunset");
+    expect(currentUrl.searchParams.get("sort")).toBe("price-low");
     expect(decodeURIComponent(currentUrl.search)).not.toContain("%26");
     expect(currentUrl.search).not.toContain("q=sunset%26");
   });
 
-  test("dynamic nonexistent product & category routes return true HTTP 404 (BUG-02)", async ({
+  test("dynamic valid and nonexistent product & category routes return expected HTTP 200 and 404 (BUG-02)", async ({
     request,
   }) => {
+    const validProd = await request.get("/products/mountain-sunset");
+    expect(validProd.status()).toBe(200);
+
+    const validCat = await request.get("/categories/nature");
+    expect(validCat.status()).toBe(200);
+
     const missingProd = await request.get("/products/nonexistent-art-slug-404-qa");
     expect(missingProd.status()).toBe(404);
 
@@ -161,7 +168,12 @@ test.describe("ArtCanvas Storefront E2E, Security, Performance & Accessibility",
   test("WCAG 2.2 AA accessibility scan passes with zero violations and no horizontal overflow", async ({
     page,
   }) => {
-    const routes = ["/", "/shop", "/contact", "/cart", "/login", "/forgot-password"];
+    // Populate cart once so Navbar cart badge accessibility is scanned across routes
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/products/mountain-sunset", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /add to cart/i }).click();
+
+    const routes = ["/", "/shop", "/products/mountain-sunset", "/contact", "/cart", "/login", "/forgot-password"];
 
     for (const route of routes) {
       await page.setViewportSize({ width: 1440, height: 900 });

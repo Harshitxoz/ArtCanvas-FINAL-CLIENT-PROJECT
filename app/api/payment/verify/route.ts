@@ -6,8 +6,12 @@ import { sendAndRecordOrderNotification } from "@/lib/email";
 import { paymentVerifySchema } from "@/lib/validations";
 import { parseJsonBody } from "@/lib/utils";
 import { captureException } from "@/lib/monitoring";
+import { rateLimit } from "@/lib/rate-limit";
 
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "payment_verify", 20, 5 * 60 * 1000);
+  if (limited) return limited;
+
   const parsedBody = await parseJsonBody(req);
   if (!parsedBody.ok) {
     return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });

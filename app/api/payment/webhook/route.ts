@@ -122,10 +122,14 @@ export async function POST(req: Request) {
         ? order.expectedAmountPaise
         : Math.round(Number(order.total) * 100);
 
-    const payloadAmount = paymentEntity?.amount ?? orderEntity?.amount;
+    const payloadAmount =
+      eventType === "order.paid"
+        ? (orderEntity?.amount_paid ?? orderEntity?.amount ?? paymentEntity?.amount)
+        : (paymentEntity?.amount ?? orderEntity?.amount);
     const payloadCurrency = String(paymentEntity?.currency || orderEntity?.currency || "").toUpperCase();
+    const isCompletionEvent = eventType === "payment.captured" || eventType === "order.paid";
 
-    if (payloadCurrency && payloadCurrency !== "INR") {
+    if ((isCompletionEvent && payloadCurrency !== "INR") || (payloadCurrency && payloadCurrency !== "INR")) {
       logEvent("warn", "webhook_currency_mismatch", {
         eventId,
         eventType,
@@ -135,11 +139,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Currency mismatch." }, { status: 400 });
     }
 
-    if (typeof payloadAmount === "number" && payloadAmount !== expectedAmountPaise) {
+    if (
+      (isCompletionEvent && (typeof payloadAmount !== "number" || !Number.isFinite(payloadAmount))) ||
+      (typeof payloadAmount === "number" && payloadAmount !== expectedAmountPaise)
+    ) {
       logEvent("warn", "webhook_amount_mismatch", {
         eventId,
         eventType,
         orderId: String(order._id),
+        amountPresent: typeof payloadAmount === "number",
       });
       return NextResponse.json({ error: "Amount mismatch." }, { status: 400 });
     }
@@ -214,9 +222,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, status: "failed" });
     }
 
-    // Success branch: payment.captured or order.paid
-    if (eventType === "payment.captured" && paymentEntity?.status && paymentEntity.status !== "captured") {
+    // Success branch: payment.captured or order.paid (fail closed on status)
+    if (eventType === "payment.captured" && paymentEntity?.status !== "captured") {
       return NextResponse.json({ error: "Payment status is not captured." }, { status: 400 });
+    }
+    if (eventType === "order.paid" && orderEntity?.status !== "paid") {
+      return NextResponse.json({ error: "Order status is not paid." }, { status: 400 });
     }
 
     const client = await getMongoClient();
